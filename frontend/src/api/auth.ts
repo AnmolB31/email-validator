@@ -1,0 +1,297 @@
+import { ApiError, apiRequest, setStoredToken } from "./http";
+
+export type UserRole = "admin" | "user";
+export type UserPlan = "free" | "starter" | "growth" | "business";
+
+export type AuthUser = {
+  id: number;
+  email: string;
+  username: string;
+  full_name: string;
+  role: UserRole;
+  plan?: UserPlan;
+  plan_period_start?: string | null;
+  is_active: boolean;
+  created_at: string;
+  service_grants?: Record<string, boolean> | null;
+};
+
+export type TokenResponse = {
+  access_token: string;
+  token_type: string;
+  user: AuthUser;
+};
+
+export type UsersListResponse = {
+  items: AuthUser[];
+  total: number;
+};
+
+export type AdminOverview = {
+  total_users: number;
+  active_users: number;
+  admin_users: number;
+  disabled_users: number;
+  active_sessions: number;
+  total_verifications: number;
+  total_bulk_jobs: number;
+  privacy_admin_can_view_all: boolean;
+  database: string;
+  app_version: string;
+  environment: string;
+};
+
+export type AdminSession = {
+  id: string;
+  user_id: number;
+  user_email: string;
+  user_role: string;
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  ip_address: string | null;
+  user_agent: string | null;
+  is_active: boolean;
+};
+
+export type AdminSessionsResponse = {
+  items: AdminSession[];
+  total: number;
+};
+
+export async function login(email: string, password: string): Promise<TokenResponse> {
+  const data = await apiRequest<TokenResponse>("/api/v1/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+  setStoredToken(data.access_token);
+  return data;
+}
+
+export async function register(
+  email: string,
+  username: string,
+  password: string,
+  full_name: string
+): Promise<TokenResponse> {
+  const data = await apiRequest<TokenResponse>("/api/v1/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ email, username, password, full_name }),
+  });
+  setStoredToken(data.access_token);
+  return data;
+}
+
+export async function fetchMe(): Promise<AuthUser> {
+  return apiRequest<AuthUser>("/api/v1/auth/me");
+}
+
+export async function logoutServer(): Promise<void> {
+  try {
+    await apiRequest<void>("/api/v1/auth/logout", { method: "POST" });
+  } catch {
+    // Local logout still proceeds if network fails
+  }
+}
+
+export async function fetchAdminOverview(): Promise<AdminOverview> {
+  return apiRequest("/api/v1/admin/overview");
+}
+
+export async function fetchAdminSessions(activeOnly = true): Promise<AdminSessionsResponse> {
+  return apiRequest(`/api/v1/admin/sessions?active_only=${activeOnly}`);
+}
+
+export async function revokeAdminSession(sessionId: string): Promise<void> {
+  await apiRequest(`/api/v1/admin/sessions/${sessionId}/revoke`, { method: "POST" });
+}
+
+export async function listUsers(page = 1, pageSize = 50): Promise<UsersListResponse> {
+  return apiRequest(`/api/v1/admin/users?page=${page}&page_size=${pageSize}`);
+}
+
+export async function createUser(payload: {
+  email: string;
+  username: string;
+  password: string;
+  full_name: string;
+  role: UserRole;
+}): Promise<AuthUser> {
+  return apiRequest("/api/v1/admin/users", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateUser(
+  userId: number,
+  payload: Partial<{
+    username: string;
+    full_name: string;
+    role: UserRole;
+    is_active: boolean;
+    password: string;
+  }>
+): Promise<AuthUser> {
+  return apiRequest(`/api/v1/admin/users/${userId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export type DeletedUser = {
+  id: number;
+  former_user_id: number;
+  email: string;
+  username: string;
+  full_name: string;
+  role: UserRole;
+  plan?: UserPlan;
+  account_created_at?: string | null;
+  deleted_at: string;
+  deleted_by_admin_email?: string | null;
+  reason?: string | null;
+  verification_count: number;
+  bulk_job_count: number;
+  credits_spent: number;
+  credits_granted: number;
+  credits_refunded: number;
+  balance_at_deletion: number;
+  status_distribution?: Record<string, number>;
+};
+
+export type AdminDeleteUserResponse = {
+  message: string;
+  deleted: DeletedUser;
+};
+
+export async function deleteUser(
+  userId: number,
+  reason?: string
+): Promise<AdminDeleteUserResponse> {
+  const qs = reason?.trim() ? `?reason=${encodeURIComponent(reason.trim())}` : "";
+  // Prefer POST alias — browsers CORS-preflight DELETE more often and some stacks block it
+  try {
+    return await apiRequest(`/api/v1/admin/users/${userId}/delete${qs}`, {
+      method: "POST",
+    });
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 404 || err.status === 405)) {
+      return apiRequest(`/api/v1/admin/users/${userId}${qs}`, {
+        method: "DELETE",
+      });
+    }
+    throw err;
+  }
+}
+
+export async function listDeletedUsers(page = 1, pageSize = 50): Promise<{
+  items: DeletedUser[];
+  total: number;
+}> {
+  return apiRequest(`/api/v1/admin/deleted-users?page=${page}&page_size=${pageSize}`);
+}
+
+export type ServiceCatalogItem = {
+  id: string;
+  name: string;
+  group: string;
+};
+
+export type AdminServiceGrants = {
+  user_id: number;
+  email: string;
+  grants: Record<string, boolean>;
+  catalog: ServiceCatalogItem[];
+};
+
+export type AdminAnalyticsInsight = {
+  severity: "info" | "positive" | "warning" | "critical";
+  title: string;
+  detail: string;
+};
+
+export type AdminAnalytics = {
+  total_users: number;
+  end_users: number;
+  deleted_users_total: number;
+  users_ever: number;
+  active_users_7d: number;
+  new_users_14d: number;
+  verifications_total: number;
+  verifications_14d: number;
+  bulk_jobs_total: number;
+  bulk_jobs_14d: number;
+  credits_spent_total: number;
+  credits_granted_total: number;
+  credits_refunded_total: number;
+  credits_in_wallets: number;
+  avg_credits_per_user: number;
+  utilization_rate: number;
+  paid_plan_percent: number;
+  valid_rate: number;
+  invalid_rate: number;
+  risky_rate: number;
+  unknown_rate: number;
+  plan_distribution: Record<string, number>;
+  status_distribution: Record<string, number>;
+  activity_14d: Array<{
+    date: string;
+    valid: number;
+    invalid: number;
+    risky: number;
+    unknown: number;
+    total: number;
+  }>;
+  credits_burn_14d: Array<{
+    date: string;
+    spent: number;
+    granted: number;
+  }>;
+  top_services: Array<{ service: string; count: number; credits?: number }>;
+  recent_deletions: DeletedUser[];
+  insights: AdminAnalyticsInsight[];
+};
+
+export type AdminQueryResponse = {
+  query: string;
+  matched: boolean;
+  message: string | null;
+  result: {
+    user: AuthUser;
+    balance: number;
+    grants: Record<string, boolean>;
+    verification_count: number;
+    bulk_job_count: number;
+    recent_ledger: Array<{
+      id: number;
+      delta: number;
+      balance_after: number;
+      reason: string;
+      service_key: string | null;
+      created_at: string;
+    }>;
+  } | null;
+};
+
+export async function fetchUserServices(userId: number): Promise<AdminServiceGrants> {
+  return apiRequest(`/api/v1/admin/users/${userId}/services`);
+}
+
+export async function updateUserServices(
+  userId: number,
+  grants: Record<string, boolean>
+): Promise<AdminServiceGrants> {
+  return apiRequest(`/api/v1/admin/users/${userId}/services`, {
+    method: "PUT",
+    body: JSON.stringify({ grants }),
+  });
+}
+
+export async function fetchAdminAnalytics(): Promise<AdminAnalytics> {
+  return apiRequest("/api/v1/admin/analytics");
+}
+
+export async function adminQueryUser(q: string): Promise<AdminQueryResponse> {
+  return apiRequest(`/api/v1/admin/queries/user?q=${encodeURIComponent(q)}`);
+}

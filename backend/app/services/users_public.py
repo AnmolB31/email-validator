@@ -1,0 +1,25 @@
+"""Map ORM users to API-safe public payloads."""
+
+from __future__ import annotations
+
+from app.models import User
+from app.schemas import UserPublic
+from app.services.service_access import get_user_grants
+
+
+def user_to_public(user: User) -> UserPublic:
+    plan = (user.plan or "free").lower()
+    if plan not in {"free", "starter", "growth", "business"}:
+        plan = "free"
+    return UserPublic(
+        id=user.id,
+        email=user.email,
+        username=getattr(user, "username", "") or "",
+        full_name=user.full_name,
+        role=user.role,  # type: ignore[arg-type]
+        plan=plan,  # type: ignore[arg-type]
+        plan_period_start=user.plan_period_start,
+        is_active=user.is_active,
+        created_at=user.created_at,
+        service_grants=None if user.role == "admin" else get_user_grants(user),
+    )

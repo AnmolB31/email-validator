@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Vali-Mail">
+  <rect width="64" height="64" rx="16" fill="#0A0A0A"/>
+  <path d="M13 23h38v20H13V23Z" fill="none" stroke="#F8FAFC" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M13 23l19 13 19-13" fill="none" stroke="#F8FAFC" stroke-width="2.5" stroke-linejoin="round"/>
+  <circle cx="47" cy="17" r="10" fill="#14B8A6"/>
+  <path d="M43.2 17.2l2.4 2.4 4.8-5" fill="none" stroke="#042F2E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

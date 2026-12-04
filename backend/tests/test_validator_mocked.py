@@ -1,0 +1,128 @@
+from unittest.mock import patch
+
+from app.services.catchall_check import CatchAllResult
+from app.services.dns_check import DnsResult
+from app.services.smtp_check import SmtpResult
+from app.services.validator import validate_email_address
+
+
+def test_malformed_skips_network():
+    with patch("app.services.validator.check_dns_mx") as dns_mock:
+        result = validate_email_address("not-an-email")
+        dns_mock.assert_not_called()
+        assert result.status == "invalid"
+        assert result.score == 0
+        assert result.checks["syntax"]["status"] == "fail"
+        assert result.checks["smtp"]["status"] == "skipped"
+
+
+def test_role_address_not_syntax_invalid():
+    dns = DnsResult(domain_ok=True, mx_ok=True, hosts=[{"host": "mx.example.com", "preference": 10}])
+    smtp = SmtpResult(status="skipped", reason="disabled")
+
+    with (
+        patch("app.services.validator.check_dns_mx", return_value=dns),
+        patch("app.services.validator.probe_mailbox", return_value=smtp),
+        patch(
+            "app.services.validator.check_catch_all",
+            return_value=type("C", (), {"value": None, "reason": "skipped"})(),
+        ),
+    ):
+        result = validate_email_address("support@example.com")
+
+    assert result.syntax_valid is True
+    assert result.role_based is True
+    assert result.status == "risky"
+    assert result.smtp_status == "skipped"
+    assert any("role" in r.lower() for r in result.score_reasons)
+
+
+def test_smtp_blocked_is_unknown_and_not_safe_to_send_in_strict_mode(monkeypatch):
+    monkeypatch.setattr("app.services.scoring._strict_default", lambda: True)
+    dns = DnsResult(domain_ok=True, mx_ok=True, hosts=[{"host": "mx.example.com", "preference": 10}])
+    smtp = SmtpResult(status="blocked", reason="port 25 blocked", testable=False)
+
+    with (
+        patch("app.services.validator.check_dns_mx", return_value=dns),
+        patch("app.services.validator.probe_mailbox", return_value=smtp),
+        patch(
+            "app.services.validator.check_catch_all",
+            return_value=type("C", (), {"value": None, "reason": "skipped"})(),
+        ),
+    ):
+        result = validate_email_address("john@example.com")
+
+    assert result.status == "unknown"
+    assert result.smtp_status == "blocked"
+    assert result.smtp_confident is False
+    assert result.send_recommendation == "caution"
+    assert result.checks["smtp"]["confident"] is False
+    assert next(g for g in result.verification_gates if g["id"] == "mailbox")["state"] == "unknown"
+
+
+def test_timeout_gate_is_unknown_not_passed(monkeypatch):
+    monkeypatch.setattr("app.services.scoring._strict_default", lambda: True)
+    dns = DnsResult(domain_ok=True, mx_ok=True, hosts=[{"host": "mx.example.com", "preference": 10}])
+    smtp = SmtpResult(status="timeout", reason="SMTP connection timed out", testable=False)
+
+    with (
+        patch("app.services.validator.check_dns_mx", return_value=dns),
+        patch("app.services.validator.probe_mailbox", return_value=smtp),
+        patch(
+            "app.services.validator.check_catch_all",
+            return_value=type("C", (), {"value": None, "reason": "SMTP timeout"})(),
+        ),
+    ):
+        result = validate_email_address("john@example.com")
+
+    mailbox_gate = next(g for g in result.verification_gates if g["id"] == "mailbox")
+    assert result.status == "unknown"
+    assert mailbox_gate["state"] == "unknown"
+    assert mailbox_gate["passed"] is False
+
+
+def test_prechecked_catch_all_skips_per_address_smtp_and_is_risky():
+    dns = DnsResult(domain_ok=True, mx_ok=True, hosts=[{"host": "mx.example.com", "preference": 10}])
+    catch_all = CatchAllResult(value=True, reason="Domain accepted a random address")
+
+    with (
+        patch("app.services.validator.check_dns_mx", return_value=dns) as dns_mock,
+        patch("app.services.validator.probe_mailbox") as smtp_mock,
+    ):
+        result = validate_email_address(
+            "jane@example.com",
+            dns_result=dns,
+            prechecked_catch_all=catch_all,
+        )
+
+    dns_mock.assert_not_called()
+    smtp_mock.assert_not_called()
+    assert result.status == "risky"
+    assert result.smtp_status == "unknown"
+    assert result.catch_all is True
+    assert result.send_recommendation == "caution"
+
+
+def test_gmail_is_valid_medium_confidence_by_default(monkeypatch):
+    monkeypatch.setattr("app.services.scoring._strict_default", lambda: False)
+    dns = DnsResult(domain_ok=True, mx_ok=True, hosts=[{"host": "gmail-smtp-in.l.google.com", "preference": 5}])
+    with patch("app.services.validator.check_dns_mx", return_value=dns):
+        result = validate_email_address("priya.sharma@gmail.com", include_domain_age=False)
+    assert result.status == "valid"
+    assert result.confidence == "medium"
+    assert result.send_recommendation == "safe_to_send"
+    assert result.sub_status == "mailbox_not_probed"
+
+
+def test_typo_domain_is_risky_with_suggestion(monkeypatch):
+    monkeypatch.setattr("app.services.scoring._strict_default", lambda: False)
+    dns = DnsResult(domain_ok=True, mx_ok=True, hosts=[{"host": "mx.gmal.com", "preference": 5}])
+    smtp = SmtpResult(status="blocked", reason="port 25 blocked", testable=False)
+    with (
+        patch("app.services.validator.check_dns_mx", return_value=dns),
+        patch("app.services.validator.probe_mailbox", return_value=smtp),
+    ):
+        result = validate_email_address("smehta@gmal.com", include_domain_age=False)
+    assert result.status == "risky"
+    assert result.did_you_mean == "smehta@gmail.com"
+    assert result.sub_status == "possible_typo"

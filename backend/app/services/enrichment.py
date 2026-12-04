@@ -1,0 +1,311 @@
+"""Commercial-style enrichment fields for verification results.
+
+Implements locally what products like ZeroBounce/Kickbox expose in their
+response payloads — without paid APIs.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from functools import lru_cache
+from typing import Any
+
+from app.config import DATA_DIR, get_settings
+
+COMMON_DOMAIN_TYPOS: dict[str, str] = {
+    "gmial.com": "gmail.com",
+    "gmal.com": "gmail.com",
+    "gamil.com": "gmail.com",
+    "gnail.com": "gmail.com",
+    "gmai.com": "gmail.com",
+    "gmail.co": "gmail.com",
+    "gmail.cm": "gmail.com",
+    "hotmial.com": "hotmail.com",
+    "hotmal.com": "hotmail.com",
+    "hotnail.com": "hotmail.com",
+    "outlok.com": "outlook.com",
+    "outllok.com": "outlook.com",
+    "yaho.com": "yahoo.com",
+    "yahooo.com": "yahoo.com",
+    "yhoo.com": "yahoo.com",
+}
+
+PROVIDER_HINTS: list[tuple[str, str]] = [
+    ("google", "google"),
+    ("gmail", "google"),
+    ("googlemail", "google"),
+    ("protection.outlook.com", "microsoft"),
+    ("mail.protection.outlook", "microsoft"),
+    ("outlook.com", "microsoft"),
+    ("hotmail", "microsoft"),
+    ("yahoodns", "yahoo"),
+    ("yahoo.com", "yahoo"),
+    ("protonmail", "protonmail"),
+    ("pp.tempurl", "protonmail"),
+    ("zoho", "zoho"),
+    ("pphosted", "proofpoint"),
+    ("messagelabs", "symantec"),
+    ("mimecast", "mimecast"),
+    ("mailgun", "mailgun"),
+    ("sendgrid", "sendgrid"),
+    ("amazonaws", "amazon_ses"),
+    ("secureserver", "godaddy"),
+    ("emailsrvr", "rackspace"),
+    ("mx.aol", "aol"),
+    ("icloud", "apple"),
+    ("mail.me.com", "apple"),
+]
+
+
+@lru_cache
+def _load_free_domains() -> frozenset[str]:
+    path = DATA_DIR / "free_email_domains.txt"
+    if not path.exists():
+        return frozenset(COMMON_DOMAIN_TYPOS.values())
+    domains = {
+        line.strip().lower()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.startswith("#")
+    }
+    return frozenset(domains)
+
+
+def is_free_email_domain(domain: str | None) -> bool:
+    if not domain:
+        return False
+    return domain.strip().lower().rstrip(".") in _load_free_domains()
+
+
+def suggest_did_you_mean(local_part: str | None, domain: str | None) -> str | None:
+    if not domain or not local_part:
+        return None
+    suggested = suggest_domain(domain)
+    return f"{local_part}@{suggested}" if suggested else None
+
+
+@lru_cache(maxsize=65536)
+def suggest_domain(domain: str) -> str | None:
+    """Typo suggestion for a domain. Cached per domain: bulk lists repeat
+    domains thousands of times and edit distance is pure-Python CPU work."""
+    domain = domain.lower().rstrip(".")
+    if domain in COMMON_DOMAIN_TYPOS:
+        return COMMON_DOMAIN_TYPOS[domain]
+    if domain in _load_free_domains():
+        return None
+    from app.services.disposable_check import is_disposable_domain
+
+    if is_disposable_domain(domain):
+        return None  # e.g. yopmail.com is not a typo of ymail.com
+
+    best: tuple[int, str] | None = None
+    for candidate in _load_free_domains():
+        if abs(len(candidate) - len(domain)) > 2:
+            continue
+        dist = _levenshtein(domain, candidate)
+        if 0 < dist <= 2:
+            if best is None or dist < best[0]:
+                best = (dist, candidate)
+    return best[1] if best else None
+
+
+def _levenshtein(a: str, b: str) -> int:
+    if a == b:
+        return 0
+    if not a:
+        return len(b)
+    if not b:
+        return len(a)
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        curr = [i]
+        for j, cb in enumerate(b, 1):
+            ins = curr[j - 1] + 1
+            delete = prev[j] + 1
+            sub = prev[j - 1] + (ca != cb)
+            curr.append(min(ins, delete, sub))
+        prev = curr
+    return prev[-1]
+
+
+def parse_name_from_local(local_part: str | None) -> tuple[str | None, str | None]:
+    if not local_part:
+        return None, None
+    base = local_part.split("+", 1)[0]
+    # Strip digits-only trailing tags like john.doe123
+    base = re.sub(r"\d+$", "", base)
+    for sep in (".", "_", "-"):
+        if sep in base:
+            parts = [p for p in base.split(sep) if p]
+            if len(parts) >= 2 and all(re.fullmatch(r"[A-Za-z]{2,}", p) for p in parts[:2]):
+                return parts[0].capitalize(), parts[1].capitalize()
+    return None, None
+
+
+def detect_smtp_provider(mx_hosts: list[dict]) -> str | None:
+    if not mx_hosts:
+        return None
+    host = (mx_hosts[0].get("host") or "").lower()
+    for needle, provider in PROVIDER_HINTS:
+        if needle in host:
+            return provider
+    return None
+
+
+def lookup_domain_age_days(domain: str | None) -> int | None:
+    """Best-effort RDAP registration age. Returns None on failure."""
+    if not domain:
+        return None
+    domain = domain.strip().lower().rstrip(".")
+    settings = get_settings()
+    timeout = max(2, min(settings.dns_timeout_seconds + 2, 6))
+    urls = [
+        f"https://rdap.org/domain/{domain}",
+        f"https://rdap.verisign.com/com/v1/domain/{domain}",
+    ]
+    for url in urls:
+        try:
+            req = urllib.request.Request(url, headers={"Accept": "application/rdap+json, application/json"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            age = _age_from_rdap(data)
+            if age is not None:
+                return age
+        except Exception:  # noqa: BLE001
+            continue
+    return None
+
+
+def _age_from_rdap(data: dict[str, Any]) -> int | None:
+    events = data.get("events") or []
+    registration = None
+    for event in events:
+        action = (event.get("eventAction") or "").lower()
+        if action in {"registration", "registered"}:
+            registration = event.get("eventDate")
+            break
+    if not registration and events:
+        # Some registries only expose last changed; skip rather than lie
+        return None
+    if not registration:
+        return None
+    try:
+        # RDAP dates are usually ISO-8601
+        cleaned = registration.replace("Z", "+00:00")
+        created = datetime.fromisoformat(cleaned)
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        delta = datetime.now(timezone.utc) - created.astimezone(timezone.utc)
+        return max(0, delta.days)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def derive_sub_status(
+    *,
+    syntax_ok: bool,
+    domain_ok: bool,
+    mx_ok: bool,
+    disposable: bool,
+    role_based: bool,
+    smtp_status: str,
+    smtp_confident: bool,
+    catch_all: bool | None,
+    did_you_mean: str | None,
+    dns_ambiguous: bool,
+) -> str | None:
+    if not syntax_ok:
+        return "failed_syntax_check"
+    if did_you_mean:
+        return "possible_typo"
+    if not domain_ok and not dns_ambiguous:
+        return "no_dns_entries"
+    if not mx_ok and not dns_ambiguous:
+        return "does_not_accept_mail"
+    if disposable:
+        return "disposable"
+    if role_based and catch_all is True:
+        return "role_based_catch_all"
+    if role_based:
+        return "role_based"
+    if catch_all is True:
+        return "accept_all"
+    if smtp_status == "rejected" and smtp_confident:
+        return "mailbox_not_found"
+    if smtp_status == "accepted" and catch_all is False:
+        return "mailbox_accepted"
+    if smtp_status == "accepted":
+        return "mailbox_acceptance_unconfirmed"
+    if smtp_status == "timeout":
+        return "timeout_exceeded"
+    if smtp_status == "blocked":
+        return "failed_smtp_connection"
+    if smtp_status == "unknown":
+        return "mail_server_did_not_respond"
+    if dns_ambiguous:
+        return "mail_server_temporary_error"
+    return None
+
+
+def build_enrichment(
+    *,
+    local_part: str | None,
+    domain: str | None,
+    mx_hosts: list[dict],
+    syntax_ok: bool,
+    domain_ok: bool,
+    mx_ok: bool,
+    disposable: bool,
+    role_based: bool,
+    smtp_status: str,
+    smtp_confident: bool,
+    catch_all: bool | None,
+    dns_ambiguous: bool,
+    include_domain_age: bool = True,
+) -> dict[str, Any]:
+    free_email = is_free_email_domain(domain)
+    did_you_mean = suggest_did_you_mean(local_part, domain) if syntax_ok else None
+    # Don't suggest typo if domain already resolved fine and not in typo map
+    if did_you_mean and domain_ok and mx_ok and domain not in COMMON_DOMAIN_TYPOS:
+        # Only keep suggestion when domain looks mistyped vs free providers
+        suggested_domain = did_you_mean.rsplit("@", 1)[-1]
+        # A domain that really receives mail is only a typo if it is one
+        # keystroke away from a big provider (gmial.com), not two.
+        if _levenshtein(domain or "", suggested_domain) > 1:
+            did_you_mean = None
+        elif domain in _load_free_domains():
+            did_you_mean = None
+
+    firstname, lastname = parse_name_from_local(local_part)
+    mx_record = mx_hosts[0]["host"] if mx_hosts else None
+    smtp_provider = detect_smtp_provider(mx_hosts)
+    domain_age_days = lookup_domain_age_days(domain) if include_domain_age and domain_ok else None
+    sub_status = derive_sub_status(
+        syntax_ok=syntax_ok,
+        domain_ok=domain_ok,
+        mx_ok=mx_ok,
+        disposable=disposable,
+        role_based=role_based,
+        smtp_status=smtp_status,
+        smtp_confident=smtp_confident,
+        catch_all=catch_all,
+        did_you_mean=did_you_mean,
+        dns_ambiguous=dns_ambiguous,
+    )
+
+    return {
+        "sub_status": sub_status,
+        "free_email": free_email,
+        "did_you_mean": did_you_mean,
+        "account": local_part,
+        "domain": domain,
+        "domain_age_days": domain_age_days,
+        "smtp_provider": smtp_provider,
+        "mx_found": bool(mx_ok and mx_hosts),
+        "mx_record": mx_record,
+        "firstname": firstname,
+        "lastname": lastname,
+    }

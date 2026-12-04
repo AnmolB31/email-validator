@@ -1,0 +1,392 @@
+"""SQLAlchemy models — privacy-first multi-user schema."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database import Base
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _uuid_str() -> str:
+    return str(uuid.uuid4())
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (
+        UniqueConstraint("email", name="uq_users_email"),
+        UniqueConstraint("username", name="uq_users_username"),
+        CheckConstraint("role IN ('admin', 'user')", name="ck_users_role"),
+        CheckConstraint(
+            "plan IN ('free', 'starter', 'growth', 'business')",
+            name="ck_users_plan",
+        ),
+        Index("ix_users_role", "role"),
+        Index("ix_users_plan", "plan"),
+        Index("ix_users_username", "username"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
+    username: Mapped[str] = mapped_column(String(30), nullable=False, default="")
+    full_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str] = mapped_column(String(32), nullable=False, default="user")
+    plan: Mapped[str] = mapped_column(String(32), nullable=False, default="free")
+    plan_period_start: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    # JSON object of service_id -> bool; null means all default-enabled
+    service_grants: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utcnow,
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    sessions: Mapped[list[AuthSession]] = relationship(
+        "AuthSession",
+        back_populates="user",
+        passive_deletes=True,
+    )
+    verifications: Mapped[list[Verification]] = relationship(
+        "Verification",
+        back_populates="owner",
+        passive_deletes=True,
+    )
+    bulk_jobs: Mapped[list[BulkJob]] = relationship(
+        "BulkJob",
+        back_populates="owner",
+        passive_deletes=True,
+    )
+    credit_wallet: Mapped[CreditWallet | None] = relationship(
+        "CreditWallet",
+        back_populates="user",
+        uselist=False,
+        passive_deletes=True,
+    )
+    credit_ledger: Mapped[list[CreditLedger]] = relationship(
+        "CreditLedger",
+        back_populates="user",
+        passive_deletes=True,
+    )
+
+
+class EngagementEvent(Base):
+    """ESP engagement telemetry (opens/clicks/replies) keyed by blind index."""
+
+    __tablename__ = "engagement_events"
+    __table_args__ = (
+        CheckConstraint(
+            "event_type IN ('open', 'click', 'reply', 'bounce', 'delivered', 'unsubscribe')",
+            name="ck_engagement_events_type",
+        ),
+        Index("ix_engagement_events_blind_occurred", "email_blind_index", "occurred_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    email_blind_index: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    email_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
+    event_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    source: Mapped[str] = mapped_column(String(64), nullable=False, default="webhook")
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utcnow,
+        nullable=False,
+    )
+    meta_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utcnow,
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
+class CreditWallet(Base):
+    __tablename__ = "credit_wallets"
+    __table_args__ = (
+        CheckConstraint("balance >= 0", name="ck_credit_wallets_balance_nonneg"),
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    balance: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utcnow,
+        server_default=func.now(),
+        onupdate=_utcnow,
+        nullable=False,
+    )
+
+    user: Mapped[User] = relationship("User", back_populates="credit_wallet")
+
+
+class CreditLedger(Base):
+    __tablename__ = "credit_ledger"
+    __table_args__ = (
+        Index("ix_credit_ledger_user_created", "user_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    delta: Mapped[int] = mapped_column(Integer, nullable=False)
+    balance_after: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[str] = mapped_column(String(255), nullable=False)
+    service_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    ref_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utcnow,
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    user: Mapped[User] = relationship("User", back_populates="credit_ledger")
+
+
+class AuthSession(Base):
+    """One row per login — distinct session identity for concurrent users."""
+
+    __tablename__ = "auth_sessions"
+    __table_args__ = (
+        UniqueConstraint("jti", name="uq_auth_sessions_jti"),
+        Index("ix_auth_sessions_user_id", "user_id"),
+        Index("ix_auth_sessions_expires_at", "expires_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    user_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    jti: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utcnow,
+        server_default=func.now(),
+        nullable=False,
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    user: Mapped[User] = relationship("User", back_populates="sessions")
+
+
+class BulkJob(Base):
+    __tablename__ = "bulk_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'running', 'completed', 'failed', 'cancelled')",
+            name="ck_bulk_jobs_status",
+        ),
+        Index("ix_bulk_jobs_status_created", "status", "created_at"),
+        Index("ix_bulk_jobs_user_id", "user_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    user_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    total: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    processed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    valid_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    invalid_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    risky_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    unknown_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending", index=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    result_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Optional HTTPS URL notified (signed POST) when the job finishes
+    callback_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utcnow,
+        server_default=func.now(),
+        nullable=False,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    owner: Mapped[User | None] = relationship("User", back_populates="bulk_jobs")
+    verifications: Mapped[list[Verification]] = relationship(
+        "Verification",
+        back_populates="bulk_job",
+        passive_deletes=True,
+    )
+
+
+class Verification(Base):
+    __tablename__ = "verifications"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('valid', 'invalid', 'risky', 'unknown')",
+            name="ck_verifications_status",
+        ),
+        CheckConstraint(
+            "risk IN ('low', 'medium', 'high', 'unknown')",
+            name="ck_verifications_risk",
+        ),
+        CheckConstraint(
+            "score >= 0 AND score <= 100",
+            name="ck_verifications_score_range",
+        ),
+        Index("ix_verifications_status_created", "status", "created_at"),
+        Index("ix_verifications_created_at", "created_at"),
+        Index("ix_verifications_user_id", "user_id"),
+        Index("ix_verifications_email_blind_index", "email_blind_index"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    # Ciphertext at rest (Fernet) — Text so tokens are never truncated
+    original_email: Mapped[str] = mapped_column(Text, nullable=False)
+    normalized_email: Mapped[str | None] = mapped_column(Text, nullable=True)
+    email_blind_index: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    score: Mapped[float] = mapped_column(Float, nullable=False, default=0)
+    risk: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
+    syntax_valid: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    domain_valid: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    mx_valid: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    disposable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    role_based: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    smtp_status: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
+    catch_all: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Encrypted JSON blob stored as text ciphertext
+    details: Mapped[str | None] = mapped_column(Text, nullable=True)
+    bulk_job_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("bulk_jobs.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utcnow,
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    owner: Mapped[User | None] = relationship("User", back_populates="verifications")
+    bulk_job: Mapped[BulkJob | None] = relationship("BulkJob", back_populates="verifications")
+
+
+class DeletedUser(Base):
+    """Immutable archive of a fully removed account — keeps analytics/history."""
+
+    __tablename__ = "deleted_users"
+    __table_args__ = (
+        Index("ix_deleted_users_deleted_at", "deleted_at"),
+        Index("ix_deleted_users_former_user_id", "former_user_id"),
+        Index("ix_deleted_users_email", "email"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    former_user_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
+    username: Mapped[str] = mapped_column(String(30), nullable=False, default="")
+    full_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    role: Mapped[str] = mapped_column(String(32), nullable=False, default="user")
+    plan: Mapped[str] = mapped_column(String(32), nullable=False, default="free")
+    account_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=_utcnow,
+        server_default=func.now(),
+        nullable=False,
+    )
+    deleted_by_admin_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    deleted_by_admin_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    verification_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    bulk_job_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    credits_spent: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    credits_granted: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    credits_refunded: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    balance_at_deletion: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # JSON: status_distribution, activity_by_day, credits_by_day, top_services
+    metrics_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class ApiKey(Base):
+    """Long-lived API keys for server-to-server use. Only a SHA-256 hash is stored."""
+
+    __tablename__ = "api_keys"
+    __table_args__ = (Index("ix_api_keys_user_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(80), nullable=False, default="API key")
+    prefix: Mapped[str] = mapped_column(String(16), nullable=False)
+    key_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, server_default=func.now(), nullable=False
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AddressRule(Base):
+    """Per-user allow / block list (an email address or a whole domain)."""
+
+    __tablename__ = "address_rules"
+    __table_args__ = (
+        UniqueConstraint("user_id", "value", name="uq_address_rules_user_value"),
+        CheckConstraint("kind IN ('allow', 'block')", name="ck_address_rules_kind"),
+        Index("ix_address_rules_user_id", "user_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(8), nullable=False)
+    value: Mapped[str] = mapped_column(String(320), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, server_default=func.now(), nullable=False
+    )

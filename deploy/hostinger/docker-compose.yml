@@ -1,0 +1,57 @@
+# Vali-Mail production stack for a Hostinger VPS (Ubuntu + Docker).
+#   cd deploy/hostinger && cp .env.example .env   (or run ./setup.sh)
+#   docker compose up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: valimail
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: valimail
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U valimail -d valimail"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build: ../../backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://valimail:${POSTGRES_PASSWORD}@db:5432/valimail
+      AUTO_CREATE_SCHEMA: "false"
+      STORAGE_DIR: /data
+      TRUST_PROXY_HEADERS: "true"
+      FRONTEND_ORIGIN: https://${DOMAIN}
+      PORT: "8080"
+    volumes:
+      - appdata:/data
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: ../../frontend
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
+  appdata:
+  caddy_data:
+  caddy_config:

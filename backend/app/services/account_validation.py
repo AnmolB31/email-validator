@@ -1,0 +1,101 @@
+"""Account field validation — username, email, password (market-standard)."""
+
+from __future__ import annotations
+
+import re
+
+from fastapi import HTTPException
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.models import User
+
+USERNAME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9._-]{2,29}$")
+FULL_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9\s'.-]{0,118}[A-Za-z0-9.]$")
+PASSWORD_RE = re.compile(
+    r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,128}$"
+)
+
+
+def normalize_email(email: str) -> str:
+    return email.strip().lower()
+
+
+def normalize_username(username: str) -> str:
+    return username.strip().lower()
+
+
+def validate_username(username: str) -> str:
+    cleaned = username.strip()
+    if not cleaned:
+        raise ValueError("Username is required")
+    if len(cleaned) < 3 or len(cleaned) > 30:
+        raise ValueError("Username must be 3–30 characters")
+    if not USERNAME_RE.match(cleaned):
+        raise ValueError(
+            "Username must start with a letter and use only letters, numbers, "
+            "dots, underscores, or hyphens"
+        )
+    return normalize_username(cleaned)
+
+
+def validate_full_name(full_name: str) -> str:
+    cleaned = " ".join(full_name.strip().split())
+    if len(cleaned) < 2 or len(cleaned) > 120:
+        raise ValueError("Full name must be 2–120 characters")
+    if not FULL_NAME_RE.match(cleaned):
+        raise ValueError(
+            "Full name may only contain letters, numbers, spaces, apostrophes, dots, and hyphens"
+        )
+    return cleaned
+
+
+def validate_email_address_value(email: str) -> str:
+    cleaned = normalize_email(email)
+    if not cleaned or "@" not in cleaned or "." not in cleaned.split("@")[-1]:
+        raise ValueError("Enter a valid email address")
+    if len(cleaned) > 320:
+        raise ValueError("Email is too long")
+    local, _, domain = cleaned.partition("@")
+    if not local or not domain or " " in cleaned:
+        raise ValueError("Enter a valid email address")
+    return cleaned
+
+
+def validate_password(password: str) -> str:
+    if len(password) < 8:
+        raise ValueError("Password must be at least 8 characters")
+    if len(password) > 128:
+        raise ValueError("Password must be at most 128 characters")
+    if not PASSWORD_RE.match(password):
+        raise ValueError(
+            "Password must include uppercase, lowercase, a number, and a special character"
+        )
+    common = {
+        "password1!",
+        "password123!",
+        "welcome1!",
+        "qwerty123!",
+        "changeme1!",
+        "letmein1!",
+    }
+    if password.lower() in common:
+        raise ValueError("This password is too common — choose a stronger one")
+    return password
+
+
+def assert_unique_username(db: Session, username: str, *, exclude_user_id: int | None = None) -> None:
+    q = db.query(User).filter(func.lower(User.username) == username.lower())
+    if exclude_user_id is not None:
+        q = q.filter(User.id != exclude_user_id)
+    if q.first():
+        raise HTTPException(status_code=400, detail="Username is already taken")
+
+
+def assert_unique_email(db: Session, email: str, *, exclude_user_id: int | None = None) -> None:
+    q = db.query(User).filter(func.lower(User.email) == email.lower())
+    if exclude_user_id is not None:
+        q = q.filter(User.id != exclude_user_id)
+    if q.first():
+        raise HTTPException(status_code=400, detail="Email is already registered")
+

@@ -1,0 +1,193 @@
+import os
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = Path(__file__).resolve().parent / "data"
+# STORAGE_DIR lets deployments put uploads/results on a persistent volume
+# (e.g. Fly.io mount at /data). Defaults to the backend folder for local dev.
+_STORAGE_DIR = Path(os.environ.get("STORAGE_DIR") or BASE_DIR)
+UPLOAD_DIR = _STORAGE_DIR / "uploads"
+RESULTS_DIR = _STORAGE_DIR / "results"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_env: str = "development"
+    frontend_origin: str = "http://localhost:5173"
+    # Comma-separated extra allowed origins (e.g. https://vali-mail.netlify.app)
+    frontend_origins: str = ""
+
+    # Local default: SQLite. For production, set PostgreSQL URL and AUTO_CREATE_SCHEMA=false.
+    database_url: str = Field(default="sqlite:///./email_validator.db")
+    # true for SQLite/dev (create_all). false for Postgres (use Alembic).
+    auto_create_schema: bool = True
+
+    # Connection pool (ignored for SQLite)
+    db_pool_size: int = 5
+    db_max_overflow: int = 10
+    db_pool_timeout: int = 30
+    db_pool_recycle: int = 1800
+
+    smtp_check_enabled: bool = True
+    smtp_timeout_seconds: int = 5
+    dns_timeout_seconds: int = 3
+    bulk_max_rows: int = 50_000
+    bulk_max_file_mb: int = 25
+    max_network_concurrency: int = 40
+    max_email_length: int = 254
+    smtp_max_mx_attempts: int = 3
+    # SMTP identity used in EHLO / MAIL FROM. Use a domain you control with
+    # valid forward/reverse DNS in production — many servers reject example.com.
+    smtp_helo_host: str = "verify.vali-mail.app"
+    smtp_mail_from: str = "verify@vali-mail.app"
+    smtp_port: int = 25
+
+    # --- Bulk engine (50k rows in < 20 minutes) ---
+    # Parallel DNS lookups (one per unique domain).
+    bulk_dns_concurrency: int = 64
+    # Parallel SMTP sessions across all domains.
+    bulk_smtp_concurrency: int = 128
+    # Parallel SMTP sessions to the same domain (be polite to small mail servers).
+    bulk_smtp_sessions_per_domain: int = 3
+    # Recipients checked per SMTP transaction before RSET.
+    bulk_smtp_rcpts_per_transaction: int = 25
+    # Hard wall-clock budget for the SMTP phase of a bulk job. Addresses that
+    # have not been probed when the budget runs out are classified from
+    # syntax/DNS/MX evidence only (marked confidence=medium).
+    bulk_smtp_time_budget_seconds: int = 900
+    # Circuit breaker: if this many SMTP connection attempts fail in a row with
+    # no success at all, assume outbound port 25 is blocked and stop probing.
+    bulk_smtp_circuit_breaker_failures: int = 12
+    # How many bulk jobs run at the same time; extra jobs wait in a queue.
+    bulk_max_concurrent_jobs: int = 2
+    # Build an .xlsx workbook (Summary/Valid/Risky/Invalid/Unknown tabs).
+    bulk_generate_xlsx: bool = True
+
+    # Classification policy. When false (default), an address that passes
+    # syntax, domain, MX, disposable, role and catch-all checks is "valid"
+    # even if the mailbox itself could not be probed (Gmail/Outlook/Yahoo block
+    # probes; many cloud hosts block port 25). Those rows get confidence=medium.
+    # Set true for the strict mode: only SMTP-confirmed mailboxes are "valid".
+    valid_requires_smtp_confirmation: bool = False
+    # Major providers (gmail.com, outlook.com, …) are not probed by default.
+    # Comma-separated list of those you DO want probed — only do this from a
+    # server with a clean IP and a PTR record (e.g. "gmail.com,googlemail.com").
+    smtp_probe_major_providers: str = ""
+    # Max parallel SMTP sessions to one mail provider (google.com, outlook.com…),
+    # across all domains hosted there. Protects your IP from being blocked.
+    bulk_smtp_max_sessions_per_mx_provider: int = 10
+    # Retry addresses that got a temporary 4xx (greylisting) once, after this delay,
+    # if the time budget allows.
+    bulk_greylist_retry_delay_seconds: int = 120
+    # Synchronous batch API limit (POST /api/v1/verify/batch)
+    batch_max_emails: int = 200
+
+    # Data retention: uploads, result files and verification rows older than
+    # this are deleted automatically (0 = keep forever; not recommended).
+    data_retention_days: int = 30
+
+    # Behind Caddy/Nginx set true so rate limits use the real client IP.
+    trust_proxy_headers: bool = False
+
+    # Bulk job completion webhooks (signed with HMAC-SHA256)
+    webhook_signing_secret: str = ""
+    webhook_timeout_seconds: int = 10
+
+    rate_limit_per_minute: int = 120
+    app_name: str = "Vali-Mail"
+    app_version: str = "1.7.0"
+
+    # Auth / JWT
+    jwt_secret: str = "vali-mail-dev-secret-change-me"
+    jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = 60 * 24  # 24 hours
+    seed_admin_email: str = "admin@example.com"
+    seed_admin_password: str = "Admin@12345"
+    seed_admin_name: str = "Vali-Mail Admin"
+
+    # Privacy / encryption
+    # Dedicated key preferred; falls back to jwt_secret if empty
+    data_encryption_key: str = "vali-mail-data-key-change-me"
+    # Default false = even admins only see their own verification/bulk PII
+    privacy_admin_can_view_all: bool = False
+
+    # Credits
+    welcome_credits: int = 50
+    seed_admin_credits: int = 10_000
+    # PAYG top-up packs (admin-granted until Stripe)
+    credit_pack_100: int = 100
+    credit_pack_500: int = 500
+    credit_pack_2000: int = 2000
+    credit_pack_10000: int = 10_000
+    # Named monthly plans (allotment granted on assign / monthly refill)
+    plan_free_credits: int = 100
+    plan_starter_credits: int = 2_000
+    plan_growth_credits: int = 10_000
+    plan_business_credits: int = 25_000
+    plan_period_days: int = 30
+    # Fair billing: do not keep charges for inconclusive verify results
+    credit_refund_unknown: bool = True
+    credit_cost_verify: int = 1
+    credit_cost_bulk_row: int = 1
+    credit_cost_finder: int = 2
+    credit_cost_activity: int = 1
+    credit_cost_server_test: int = 1
+    credit_cost_dmarc: int = 1
+    credit_cost_blacklist: int = 1
+
+    # Email activity / ESP engagement
+    # heuristic | demo_esp | blended
+    activity_provider: str = "blended"
+    # Shared secret for ESP webhook ingestion (Authorization: Bearer … or X-Webhook-Secret)
+    engagement_webhook_secret: str = "vali-mail-engagement-webhook-dev"
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env.strip().lower() in {"production", "prod"}
+
+    def probe_major_providers(self) -> frozenset[str]:
+        return frozenset(
+            d.strip().lower() for d in self.smtp_probe_major_providers.split(",") if d.strip()
+        )
+
+
+DEFAULT_SECRETS = {
+    "jwt_secret": "vali-mail-dev-secret-change-me",
+    "data_encryption_key": "vali-mail-data-key-change-me",
+    "engagement_webhook_secret": "vali-mail-engagement-webhook-dev",
+}
+DEFAULT_ADMIN_PASSWORD = "Admin@12345"
+
+
+def validate_production_settings(settings: "Settings") -> list[str]:
+    """Return a list of problems that must be fixed before running in production."""
+    problems: list[str] = []
+    if not settings.is_production:
+        return problems
+    for name, default in DEFAULT_SECRETS.items():
+        value = getattr(settings, name) or ""
+        if value == default or len(value) < 32:
+            problems.append(
+                f"{name.upper()} must be set to a random value of at least 32 characters"
+            )
+    if settings.database_url.startswith("sqlite"):
+        problems.append("WARNING: DATABASE_URL is SQLite; PostgreSQL is recommended in production")
+    if settings.seed_admin_password == DEFAULT_ADMIN_PASSWORD:
+        problems.append(
+            "SEED_ADMIN_PASSWORD is the public default; set a strong one (or remove the seed admin)"
+        )
+    return problems
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

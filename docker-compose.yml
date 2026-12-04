@@ -1,0 +1,37 @@
+# Vali-Mail local infrastructure — PostgreSQL
+# Start:  docker compose up -d
+# Stop:   docker compose down
+# Reset:  docker compose down -v   (DESTROYS data)
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: vali-mail-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: vali_mail
+      POSTGRES_PASSWORD: vali_mail_dev
+      POSTGRES_DB: vali_mail
+    volumes:
+      - vali_mail_pgdata:/var/lib/postgresql/data
+      - ./backend/scripts/sql/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vali_mail -d vali_mail"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # Production-like defaults for local learning (still safe for laptop)
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - max_connections=100
+      - -c
+      - log_min_duration_statement=500
+
+volumes:
+  vali_mail_pgdata:
+    name: vali_mail_pgdata
