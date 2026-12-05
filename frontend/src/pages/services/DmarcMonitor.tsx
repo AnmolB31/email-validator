@@ -2,9 +2,12 @@ import { FormEvent, useState } from "react";
 import { DmarcResponse, runDmarcCheck } from "../../api/services";
 import { KpiGrid, KpiTile } from "../../components/KpiTile";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
+import { CheckStatePill } from "../../components/CheckStatePill";
 import { ServiceShell } from "../../components/ServiceShell";
+import { useCredits } from "../../credits/CreditsContext";
 
 export function DmarcMonitor() {
+  const { refresh } = useCredits();
   const [domain, setDomain] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -22,6 +25,7 @@ export function DmarcMonitor() {
       setError(err instanceof Error ? err.message : "DMARC check failed");
     } finally {
       setLoading(false);
+      void refresh();
     }
   }
 
@@ -47,16 +51,16 @@ export function DmarcMonitor() {
           <div className="card p-5">
             <div className="flex flex-wrap items-center gap-3">
               <p className="font-display text-xl font-semibold text-ink">{result.domain}</p>
-              <span
-                className={`rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ${
-                  result.present
-                    ? "bg-ok-soft text-ok ring-ok-soft"
-                    : "bg-bad-soft text-bad ring-bad-soft"
-                }`}
-              >
-                {result.present ? "DMARC present" : "DMARC missing"}
-              </span>
+              <CheckStatePill label="DMARC" state={result.state} ok={result.present} />
+              {result.effective_policy ? (
+                <span className="text-sm text-ink-soft">Effective policy: <b>{result.effective_policy}</b></span>
+              ) : null}
             </div>
+            {result.inherited_from ? (
+              <p className="mt-2 text-sm text-ink-mute">
+                No record on {result.domain}; the policy published by {result.inherited_from} applies.
+              </p>
+            ) : null}
             <div className="mt-4">
               <KpiGrid cols={4}>
                 {["p", "sp", "pct", "rua"].map((key) => (
@@ -73,7 +77,10 @@ export function DmarcMonitor() {
           <div className="card p-4">
             <p className="text-sm font-semibold text-ink">Raw record</p>
             <pre className="mt-2 whitespace-pre-wrap break-all rounded-lg bg-code p-4 text-xs text-code-fg">
-              {result.records.join("\n") || "No DMARC TXT record found at _dmarc." + result.domain}
+              {result.records.join("\n") ||
+                (result.state === "unknown"
+                  ? "The DNS lookup failed — try again in a minute."
+                  : "No DMARC TXT record found at _dmarc." + result.domain)}
             </pre>
           </div>
 

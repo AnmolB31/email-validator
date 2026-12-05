@@ -12,6 +12,10 @@ export type AuthUser = {
   plan?: UserPlan;
   plan_period_start?: string | null;
   is_active: boolean;
+  /** False until a new email/password account clicks its verification link */
+  email_verified?: boolean;
+  has_password?: boolean;
+  google_linked?: boolean;
   created_at: string;
   service_grants?: Record<string, boolean> | null;
 };
@@ -20,6 +24,13 @@ export type TokenResponse = {
   access_token: string;
   token_type: string;
   user: AuthUser;
+  /** One-time message, e.g. "account linked to Google" */
+  notice?: string | null;
+};
+
+export type AuthConfig = {
+  google_client_id: string | null;
+  password_reset_enabled: boolean;
 };
 
 export type UsersListResponse = {
@@ -131,6 +142,7 @@ export async function updateUser(
     role: UserRole;
     is_active: boolean;
     password: string;
+    email_verified: boolean;
   }>
 ): Promise<AuthUser> {
   return apiRequest(`/api/v1/admin/users/${userId}`, {
@@ -294,4 +306,67 @@ export async function fetchAdminAnalytics(): Promise<AdminAnalytics> {
 
 export async function adminQueryUser(q: string): Promise<AdminQueryResponse> {
   return apiRequest(`/api/v1/admin/queries/user?q=${encodeURIComponent(q)}`);
+}
+
+// ---------------------------------------------------------------------------
+// Sign in with Google · forgot / reset password
+// ---------------------------------------------------------------------------
+
+let authConfigPromise: Promise<AuthConfig> | null = null;
+
+/** Public sign-in options (cached for the page lifetime). */
+export function fetchAuthConfig(): Promise<AuthConfig> {
+  if (!authConfigPromise) {
+    authConfigPromise = apiRequest<AuthConfig>("/api/v1/auth/config").catch((err) => {
+      authConfigPromise = null; // retry next time
+      throw err;
+    });
+  }
+  return authConfigPromise;
+}
+
+export async function googleSignIn(credential: string): Promise<TokenResponse> {
+  const data = await apiRequest<TokenResponse>("/api/v1/auth/google", {
+    method: "POST",
+    body: JSON.stringify({ credential }),
+  });
+  setStoredToken(data.access_token);
+  return data;
+}
+
+export async function requestPasswordReset(email: string): Promise<string> {
+  const data = await apiRequest<{ message: string }>("/api/v1/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+  return data.message;
+}
+
+export async function verifyResetToken(token: string): Promise<void> {
+  await apiRequest("/api/v1/auth/reset-password/verify", {
+    method: "POST",
+    body: JSON.stringify({ token }),
+  });
+}
+
+export async function resetPassword(token: string, password: string): Promise<string> {
+  const data = await apiRequest<{ message: string }>("/api/v1/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify({ token, password }),
+  });
+  return data.message;
+}
+
+export async function confirmEmail(token: string): Promise<AuthUser> {
+  return apiRequest<AuthUser>("/api/v1/auth/verify-email", {
+    method: "POST",
+    body: JSON.stringify({ token }),
+  });
+}
+
+export async function resendVerificationEmail(): Promise<string> {
+  const data = await apiRequest<{ message: string }>("/api/v1/auth/resend-verification", {
+    method: "POST",
+  });
+  return data.message;
 }

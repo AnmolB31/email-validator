@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 
 from app.config import Settings, get_settings
 from app.services.catchall_check import CatchAllResult
-from app.services.disposable_check import is_disposable_domain
+from app.services.disposable_check import disposable_mx_provider, is_disposable_domain
 from app.services.dns_check import DnsResult, check_dns_mx
 from app.services.address_rules import EMPTY_RULES, UserRules, apply_rules, match_rule
 from app.services.role_check import check_role_based, toxic_kind
@@ -333,8 +333,8 @@ class BulkEngine:
         """Finalize rows that need no SMTP; queue the rest for probing."""
         s = self.settings
         ready: Batch = []
-        disposable = is_disposable_domain(domain)
-        major = skip_probe_for(domain)
+        disposable = is_disposable_domain(domain) or disposable_mx_provider(dns.hosts) is not None
+        major = skip_probe_for(domain, dns.hosts)
         needs_smtp: list[tuple[int, str, SyntaxResult]] = []
 
         for idx, email, syntax in items:
@@ -353,7 +353,7 @@ class BulkEngine:
                     testable=False,
                 )
             elif major:
-                smtp = major_provider_result(domain)
+                smtp = major_provider_result(domain, dns.hosts)
             elif not s.smtp_check_enabled:
                 smtp = SmtpResult(
                     status="skipped",

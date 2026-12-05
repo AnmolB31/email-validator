@@ -59,7 +59,10 @@ export async function apiRequest<T>(path: string, options?: RequestInit): Promis
     }
     if (response.status === 401) {
       setStoredToken(null);
-      if (!window.location.pathname.startsWith("/login") && !window.location.pathname.startsWith("/register")) {
+      const publicAuthPage = ["/login", "/register", "/forgot-password", "/reset-password", "/verify-email"].some((p) =>
+        window.location.pathname.startsWith(p)
+      );
+      if (!publicAuthPage) {
         window.location.assign("/login");
       }
     }

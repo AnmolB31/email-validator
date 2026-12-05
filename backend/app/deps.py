@@ -111,9 +111,11 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
 
 def require_end_user(user: User = Depends(get_current_user)) -> User:
     """Product consumers only — admins are providers and cannot run services."""
+    from app.services.email_verification import assert_email_verified
     from app.services.service_access import assert_not_admin_consumer
 
     assert_not_admin_consumer(user)
+    assert_email_verified(user)
     return user
 
 
@@ -121,9 +123,11 @@ def require_service(service_key: str):
     """End-user with an explicit grant for this product service."""
 
     def _checker(user: User = Depends(get_current_user)) -> User:
+        from app.services.email_verification import assert_email_verified
         from app.services.service_access import assert_service_allowed
 
         assert_service_allowed(user, service_key)
+        assert_email_verified(user)
         return user
 
     return _checker

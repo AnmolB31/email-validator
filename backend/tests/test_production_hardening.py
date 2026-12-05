@@ -24,8 +24,24 @@ def test_production_ok_with_strong_settings():
         data_encryption_key=strong + "y",
         engagement_webhook_secret=strong + "z",
         seed_admin_password="S0me-Long-Admin-Passw0rd!",
+        mail_smtp_host="smtp.example.com",
     )
     assert validate_production_settings(s) == []
+
+
+def test_production_without_mail_only_warns():
+    strong = "x" * 40
+    s = Settings(
+        app_env="production",
+        database_url="postgresql+psycopg://u:p@h/db",
+        jwt_secret=strong,
+        data_encryption_key=strong + "y",
+        engagement_webhook_secret=strong + "z",
+        seed_admin_password="S0me-Long-Admin-Passw0rd!",
+        mail_smtp_host="",
+    )
+    problems = validate_production_settings(s)
+    assert len(problems) == 1 and problems[0].startswith("WARNING") and "MAIL_SMTP_HOST" in problems[0]
 
 
 def test_development_has_no_checks():

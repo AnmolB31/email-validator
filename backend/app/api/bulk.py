@@ -146,9 +146,20 @@ def _process_bulk_job(job_id: str, emails: list[str] | None = None) -> None:
         if emails is None:
             emails = _load_job_emails(job)
 
-        job.status = "running"
-        job.total = len(emails)
+        # Atomic pending → running. If a cancel won the race the row is no
+        # longer pending and the job must not run (it was already refunded).
+        started_rows = (
+            db.query(BulkJob)
+            .filter(BulkJob.id == job_id, BulkJob.status == "pending")
+            .update(
+                {BulkJob.status: "running", BulkJob.total: len(emails)},
+                synchronize_session=False,
+            )
+        )
         db.commit()
+        if started_rows != 1:
+            return
+        db.refresh(job)
 
         owner_segment = _owner_segment(job)
         result_dir = RESULTS_DIR / owner_segment
@@ -579,13 +590,33 @@ def cancel_bulk_job(
     job = _get_owned_job(db, job_id, user)
     if job.status not in {"pending", "running"}:
         raise HTTPException(status_code=400, detail=f"Job is already {job.status}")
-    was_pending = job.status == "pending"
-    job.status = "cancelled"
+    # Compare-and-set so the worker and this request never both refund:
+    # pending → cancelled: refunded here, worker will not start it.
+    # running → cancelled: the worker stops and refunds unprocessed rows.
+    now = datetime.now(timezone.utc)
+    was_pending = (
+        db.query(BulkJob)
+        .filter(BulkJob.id == job.id, BulkJob.status == "pending")
+        .update(
+            {BulkJob.status: "cancelled", BulkJob.completed_at: now},
+            synchronize_session=False,
+        )
+        == 1
+    )
+    if not was_pending:
+        changed = (
+            db.query(BulkJob)
+            .filter(BulkJob.id == job.id, BulkJob.status == "running")
+            .update({BulkJob.status: "cancelled"}, synchronize_session=False)
+        )
+        if changed != 1:
+            db.commit()
+            db.refresh(job)
+            raise HTTPException(status_code=400, detail=f"Job is already {job.status}")
     db.commit()
+    db.refresh(job)
     if was_pending:
-        # Never started: refund everything and finish immediately.
-        job.completed_at = datetime.now(timezone.utc)
-        db.commit()
+        # Never started: refund everything (completed_at already set above).
         owner = db.query(User).filter(User.id == job.user_id).first() if job.user_id else None
         amount = cost_for("bulk_row") * job.total
         if owner and amount > 0:

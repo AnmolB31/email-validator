@@ -25,7 +25,9 @@ def test_finder_generates_patterns(monkeypatch):
         smtp_status = "unknown"
         reason = None
 
-    monkeypatch.setattr(deliverability, "validate_email_address", lambda email: FakeResult())
+    monkeypatch.setattr(
+        deliverability, "_validate_candidates", lambda emails: [FakeResult() for _ in emails]
+    )
     result = find_email_candidates("Jane", "Doe", "acme.com")
     assert result["ok"] is True
     assert len(result["candidates"]) >= 5

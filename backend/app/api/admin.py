@@ -42,6 +42,7 @@ from app.schemas import (
     UsersListResponse,
 )
 from app.services.account_validation import assert_unique_email, assert_unique_username
+from app.services.email_verification import mark_verified
 from app.services.credits import (
     assign_plan,
     credit,
@@ -267,6 +268,8 @@ def create_user(
         password_hash=hash_password(payload.password),
         role=payload.role,
         is_active=True,
+        # The admin vouches for this address
+        email_verified_at=datetime.now(timezone.utc),
     )
     db.add(user)
     db.commit()
@@ -302,6 +305,10 @@ def update_user(
         user.is_active = payload.is_active
     if payload.password is not None:
         user.password_hash = hash_password(payload.password)
+    if payload.email_verified is True:
+        mark_verified(db, user, commit=False)
+    elif payload.email_verified is False and user.role != "admin":
+        user.email_verified_at = None
 
     db.commit()
     db.refresh(user)

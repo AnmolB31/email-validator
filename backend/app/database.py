@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Generator
+from datetime import datetime, timezone
 
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
@@ -77,15 +78,17 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
-def _ensure_column(conn, table: str, column: str, ddl_type: str) -> None:
+def _ensure_column(conn, table: str, column: str, ddl_type: str) -> bool:
+    """Add a missing column. Returns True only if it was added just now."""
     insp = inspect(conn)
     if table not in insp.get_table_names():
-        return
+        return False
     existing = {c["name"] for c in insp.get_columns(table)}
     if column in existing:
-        return
+        return False
     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl_type}"))
     logger.info("Added missing column %s.%s", table, column)
+    return True
 
 
 def ensure_schema_upgrades() -> None:
@@ -99,6 +102,25 @@ def ensure_schema_upgrades() -> None:
         _ensure_column(conn, "users", "plan_period_start", "TIMESTAMP")
         _ensure_column(conn, "users", "service_grants", "TEXT")
         _ensure_column(conn, "users", "username", "VARCHAR(30) DEFAULT ''")
+        _ensure_column(conn, "users", "google_sub", "VARCHAR(255)")
+        if _ensure_column(conn, "users", "email_verified_at", "TIMESTAMP"):
+            # Accounts that existed before verification was introduced keep
+            # working; only new sign-ups have to verify.
+            conn.execute(
+                text(
+                    "UPDATE users SET email_verified_at = created_at "
+                    "WHERE email_verified_at IS NULL"
+                )
+            )
+        try:
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_google_sub "
+                    "ON users (google_sub)"
+                )
+            )
+        except Exception:  # noqa: BLE001 - created by create_all / Alembic already
+            pass
         # Backfill null plans / usernames on existing rows
         try:
             conn.execute(text("UPDATE users SET plan = 'free' WHERE plan IS NULL OR plan = ''"))
@@ -146,6 +168,9 @@ def seed_default_admin() -> None:
     try:
         existing = db.query(User).filter(User.email == settings.seed_admin_email).first()
         if existing:
+            if existing.email_verified_at is None:
+                existing.email_verified_at = datetime.now(timezone.utc)
+                db.commit()
             ensure_wallet_for_new_user(db, existing, is_seed_admin=True)
             return
         admin = User(
@@ -155,6 +180,7 @@ def seed_default_admin() -> None:
             password_hash=hash_password(settings.seed_admin_password),
             role="admin",
             is_active=True,
+            email_verified_at=datetime.now(timezone.utc),
         )
         db.add(admin)
         db.commit()

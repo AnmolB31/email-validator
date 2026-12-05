@@ -14,7 +14,9 @@ Production-style, locally hosted email validation product (NeverBounce/Kickbox-i
 - Classification: Valid / Invalid / Risky / Unknown
 - Dashboard stats + verification history (SQLite)
 - **Services suite** (mega-menu style): validation, scoring, finder, activity, warmup planner, inbox placement simulator, server auth test, blacklist monitor, DMARC monitor, deliverability dashboard
-- REST API with Swagger/OpenAPI at `/docs`
+- REST API with Swagger/OpenAPI at `/docs`; API keys (`X-API-Key`) for server-to-server use
+- Accounts: email + password with **email verification**, **Sign in with Google**, **forgot / reset password** by email, per-login revocable sessions
+- Credits wallet with plans, packs and fair billing (unknown results refunded)
 - Demo-safe when outbound SMTP (port 25) is blocked — returns Unknown, never crashes
 
 ## Stack
@@ -75,7 +77,20 @@ Copy-Item .env.example .env   # optional; defaults to http://localhost:8000
 npm run dev
 ```
 
-### URLs
+### Sign in with Google, email verification and password reset
+
+All three work out of the box in development (emails are printed in the API log instead of sent); production needs these settings in `backend/.env`:
+
+| Feature | Setting | Where to get it |
+|---|---|---|
+| Google sign-in | `GOOGLE_CLIENT_ID` | Google Cloud Console → APIs & Services → Credentials → OAuth client ID (Web). Add your site (and `http://localhost:5173`) under *Authorized JavaScript origins*. Without it the Google button is hidden. |
+| Verification + password reset emails | `MAIL_SMTP_HOST`, `MAIL_SMTP_PORT`, `MAIL_SMTP_USERNAME`, `MAIL_SMTP_PASSWORD`, `MAIL_FROM` | Any SMTP relay (Brevo, SendGrid, Mailgun, SES, Postmark, or Google Workspace with an app password). Without it, in development the reset link is printed in the API log. |
+
+New email/password sign-ups must click the emailed link before they can use any service (`REQUIRE_EMAIL_VERIFICATION=true`, the default). Google sign-ups, admin-created accounts and accounts that existed before the upgrade are already verified; an admin can also verify a customer from the Users page.
+
+Run `python -m alembic upgrade head` after pulling (adds `users.google_sub`, `users.email_verified_at`, `password_reset_tokens` and `email_verification_tokens`).
+
+## URLs
 
 | Surface | URL |
 |---------|-----|
@@ -140,15 +155,19 @@ curl -X POST http://localhost:8000/api/v1/verify `
 7. Open API Docs / Swagger
 8. Mention production evolution path (below) — not implemented in this POC
 
-## Production evolution (presentation only — not implemented)
+## Already production-ready
 
-- PostgreSQL instead of SQLite
-- Redis + Celery/RQ workers
+- PostgreSQL + Alembic migrations (SQLite only for tests / quick local runs)
+- Auth: JWT sessions, API keys, Google sign-in, password reset, admin console, per-user service grants
+- Rate limiting, encryption of emails at rest, 30-day data retention
+- Docker deploy with HTTPS (`deploy/hostinger/`)
+
+## Still to do for scale
+
+- Redis-backed rate limits and a separate worker process for bulk jobs (needed for more than one API instance)
 - Object storage for uploads/results
-- Auth / API keys / quotas / billing
-- Rate limiting, multiple workers, containers, cloud hosting
-- Monitoring/tracing, result caching, IP reputation strategy
-- Data retention/deletion policy and security review
+- Payments (credits are granted by an admin today)
+- Monitoring/tracing
 
 ## Cost model (this POC)
 

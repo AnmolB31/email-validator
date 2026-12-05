@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.services.catchall_check import CatchAllResult, check_catch_all
-from app.services.disposable_check import is_disposable_domain
+from app.services.disposable_check import disposable_mx_provider, is_disposable_domain
 from app.services.dns_check import DnsResult, check_dns_mx
 from app.services.enrichment import build_enrichment
 from app.services.role_check import check_role_based, toxic_kind
@@ -282,7 +282,7 @@ def validate_email_address(
 
     domain = syntax.domain or ""
     dns = dns_result or check_dns_mx(domain)
-    disposable = is_disposable_domain(domain)
+    disposable = is_disposable_domain(domain) or disposable_mx_provider(dns.hosts) is not None
     role = check_role_based(syntax.local_part)
     toxic = toxic_kind(syntax.local_part)
     role_based = role.is_role_based or toxic is not None
@@ -302,6 +302,7 @@ def validate_email_address(
     smtp_reason = "SMTP check not attempted"
     smtp_confident = False
     smtp_testable = False
+    smtp_kind: str | None = None
     catch_all_value: bool | None = None
     catch_all_reason = "Catch-all check not attempted"
 
@@ -333,6 +334,7 @@ def validate_email_address(
             smtp_reason = smtp.reason
             smtp_confident = bool(smtp.confident)
             smtp_testable = bool(smtp.testable)
+            smtp_kind = getattr(smtp, "kind", None)
             if prechecked_catch_all is not None:
                 catch_all = prechecked_catch_all
             elif prechecked_smtp is not None:
@@ -381,10 +383,13 @@ def validate_email_address(
         dns_ambiguous=dns_ambiguous,
         smtp_testable=smtp_testable,
         possible_typo=bool(enrichment.get("did_you_mean")),
+        smtp_kind=smtp_kind,
     )
 
     if toxic is not None:
         enrichment["sub_status"] = toxic
+    elif smtp_status == "rejected" and smtp_confident and smtp_kind in {"mailbox_full", "mailbox_disabled"}:
+        enrichment["sub_status"] = smtp_kind
     if score.status == "valid" and score.confidence == "medium":
         # Domain + MX verified, mailbox itself could not be probed
         enrichment["sub_status"] = "mailbox_not_probed"

@@ -99,3 +99,22 @@ def assert_unique_email(db: Session, email: str, *, exclude_user_id: int | None 
     if q.first():
         raise HTTPException(status_code=400, detail="Email is already registered")
 
+
+
+def generate_unique_username(db: Session, seed: str, *, fallback: str = "user") -> str:
+    """Username from an email local part / name: valid, unique, 3–30 chars."""
+    base = "".join(
+        ch for ch in (seed or "").lower() if ch.isascii() and (ch.isalnum() or ch in "._-")
+    )
+    base = base.strip("._-")
+    if not base or not base[0].isalpha():
+        base = f"{fallback}{base}" if base else fallback
+    base = base[:24]
+    if len(base) < 3:
+        base = (base + "user")[:24]
+    candidate = base
+    n = 1
+    while db.query(User.id).filter(func.lower(User.username) == candidate.lower()).first():
+        n += 1
+        candidate = f"{base}{n}"[:30]
+    return candidate

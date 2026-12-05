@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     smtp_check_enabled: bool = True
     smtp_timeout_seconds: int = 5
     dns_timeout_seconds: int = 3
+    # Comma-separated resolver IPs (e.g. "127.0.0.1" for a local Unbound).
+    # Empty = system resolvers from /etc/resolv.conf.
+    dns_nameservers: str = ""
     bulk_max_rows: int = 50_000
     bulk_max_file_mb: int = 25
     max_network_concurrency: int = 40
@@ -98,6 +101,11 @@ class Settings(BaseSettings):
     # Behind Caddy/Nginx set true so rate limits use the real client IP.
     trust_proxy_headers: bool = False
 
+    # Spamhaus Data Query Service key. Required for commercial use of Spamhaus
+    # blocklists (public mirrors are non-commercial/low-volume only and refuse
+    # queries from public resolvers). Empty = public mirrors.
+    spamhaus_dqs_key: str = ""
+
     # Bulk job completion webhooks (signed with HMAC-SHA256)
     webhook_signing_secret: str = ""
     webhook_timeout_seconds: int = 10
@@ -113,6 +121,36 @@ class Settings(BaseSettings):
     seed_admin_email: str = "admin@example.com"
     seed_admin_password: str = "Admin@12345"
     seed_admin_name: str = "Vali-Mail Admin"
+
+    # Google sign-in (OAuth 2.0 Web client ID from Google Cloud Console).
+    # Empty = the "Continue with Google" button is hidden.
+    google_client_id: str = ""
+
+    # Email verification at sign-up. When true, a new email/password account
+    # can sign in but cannot use any service until it clicks the emailed link.
+    # (Google sign-ups, admin-created accounts and completed password resets
+    # count as verified.)
+    require_email_verification: bool = True
+    email_verification_token_hours: int = 24
+    email_verification_cooldown_seconds: int = 60
+
+    # Password reset
+    password_reset_token_minutes: int = 30
+    # Minimum seconds between two reset emails for the same account
+    password_reset_cooldown_seconds: int = 60
+    # Public URL of the web app, used in emailed links. Empty = FRONTEND_ORIGIN.
+    frontend_base_url: str = ""
+
+    # Outbound email (password reset etc.) — any SMTP relay: Gmail/Workspace
+    # app password, SendGrid, Mailgun, Amazon SES, Brevo, Postmark…
+    # Empty host = emails are not sent; in development the link is logged.
+    mail_smtp_host: str = ""
+    mail_smtp_port: int = 587
+    mail_smtp_username: str = ""
+    mail_smtp_password: str = ""
+    # starttls (port 587) | ssl (port 465) | none
+    mail_smtp_security: str = "starttls"
+    mail_from: str = "Vali-Mail <no-reply@vali-mail.app>"
 
     # Privacy / encryption
     # Dedicated key preferred; falls back to jwt_secret if empty
@@ -146,13 +184,23 @@ class Settings(BaseSettings):
 
     # Email activity / ESP engagement
     # heuristic | demo_esp | blended
-    activity_provider: str = "blended"
+    # heuristic by default: demo_esp / blended show *simulated* opens/clicks,
+    # which must never be presented to customers as real data.
+    activity_provider: str = "heuristic"
     # Shared secret for ESP webhook ingestion (Authorization: Bearer … or X-Webhook-Secret)
     engagement_webhook_secret: str = "vali-mail-engagement-webhook-dev"
 
     @property
     def is_production(self) -> bool:
         return self.app_env.strip().lower() in {"production", "prod"}
+
+    @property
+    def public_app_url(self) -> str:
+        return (self.frontend_base_url or self.frontend_origin).rstrip("/")
+
+    @property
+    def mail_enabled(self) -> bool:
+        return bool(self.mail_smtp_host.strip())
 
     def probe_major_providers(self) -> frozenset[str]:
         return frozenset(
@@ -184,6 +232,16 @@ def validate_production_settings(settings: "Settings") -> list[str]:
     if settings.seed_admin_password == DEFAULT_ADMIN_PASSWORD:
         problems.append(
             "SEED_ADMIN_PASSWORD is the public default; set a strong one (or remove the seed admin)"
+        )
+    if not settings.mail_enabled:
+        problems.append(
+            "WARNING: MAIL_SMTP_HOST is not set; password reset emails cannot be sent"
+            + (
+                " and new email/password sign-ups can never verify their address "
+                "(set MAIL_SMTP_* or REQUIRE_EMAIL_VERIFICATION=false)"
+                if settings.require_email_verification
+                else ""
+            )
         )
     return problems
 

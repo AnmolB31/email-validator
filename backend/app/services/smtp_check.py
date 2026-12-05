@@ -27,14 +27,17 @@ from typing import Callable
 from app.config import get_settings
 from app.services.provider_policy import (
     classify_smtp_reject_text,
+    is_accept_all_provider,
     is_major_mailbox_provider,
     mx_provider_key,
 )
 
 
-def skip_probe_for(domain: str) -> bool:
-    """Major providers are not probed unless explicitly enabled in settings."""
+def skip_probe_for(domain: str, mx_hosts: list[dict] | None = None) -> bool:
+    """Accept-all providers are never probed; probe-blocking majors only on opt-in."""
     d = (domain or "").strip().lower().rstrip(".")
+    if is_accept_all_provider(d, mx_hosts):
+        return True
     return is_major_mailbox_provider(d) and d not in get_settings().probe_major_providers()
 
 
@@ -49,11 +52,15 @@ class SmtpResult:
     testable: bool = True
     # Temporary failure (4xx / greylisting) worth one more try later
     retryable: bool = False
+    # Why a confident reject happened: mailbox_unknown | mailbox_full | mailbox_disabled
+    kind: str | None = None
 
 
 # Cache only confident recipient responses, briefly. Transient failures must be retried.
 _SMTP_CACHE_TTL_SECONDS = 300
-_smtp_cache: dict[str, tuple[float, SmtpResult]] = {}
+_SMTP_CACHE_MAX_ENTRIES = 8192
+_smtp_cache: OrderedDict[str, tuple[float, SmtpResult]] = OrderedDict()
+_smtp_cache_lock = threading.Lock()
 
 # MX hosts that refused / timed out on port 25 recently.
 _DEAD_HOST_TTL_SECONDS = 600
@@ -63,7 +70,8 @@ _dead_hosts_lock = threading.Lock()
 
 
 def clear_smtp_cache() -> None:
-    _smtp_cache.clear()
+    with _smtp_cache_lock:
+        _smtp_cache.clear()
     with _dead_hosts_lock:
         _dead_hosts.clear()
 
@@ -92,7 +100,17 @@ def _untestable(status: str, reason: str) -> SmtpResult:
     return SmtpResult(status=status, reason=reason, confident=False, testable=False)
 
 
-def major_provider_result(domain: str) -> SmtpResult:
+def major_provider_result(domain: str, mx_hosts: list[dict] | None = None) -> SmtpResult:
+    if is_accept_all_provider(domain, mx_hosts):
+        return _untestable(
+            "unknown",
+            (
+                f"{domain} is hosted on a mail platform that accepts every recipient "
+                "during the SMTP handshake and bounces unknown users later, so a "
+                "mailbox check cannot tell real and fake addresses apart. Syntax, "
+                "domain and MX were verified."
+            ),
+        )
     return _untestable(
         "unknown",
         (
@@ -115,17 +133,19 @@ def probe_mailbox(email: str, mx_hosts: list[dict]) -> SmtpResult:
     if "@" in email:
         domain = email.rsplit("@", 1)[-1].strip().lower()
 
-    # Gmail/Outlook/Yahoo/etc. reject probes from most IPs.
-    if skip_probe_for(domain):
-        return major_provider_result(domain)
+    # Gmail/Outlook reject probes from most IPs; Yahoo/AOL accept everything.
+    if skip_probe_for(domain, mx_hosts):
+        return major_provider_result(domain, mx_hosts)
 
     cache_key = f"{email.lower()}|{','.join(str(mx.get('host') or '') for mx in mx_hosts)}"
-    cached = _smtp_cache.get(cache_key)
-    if cached:
-        cached_at, cached_result = cached
-        if time.monotonic() - cached_at < _SMTP_CACHE_TTL_SECONDS:
-            return cached_result
-        _smtp_cache.pop(cache_key, None)
+    with _smtp_cache_lock:
+        cached = _smtp_cache.get(cache_key)
+        if cached:
+            cached_at, cached_result = cached
+            if time.monotonic() - cached_at < _SMTP_CACHE_TTL_SECONDS:
+                _smtp_cache.move_to_end(cache_key)
+                return cached_result
+            _smtp_cache.pop(cache_key, None)
 
     timeout = settings.smtp_timeout_seconds
     attempts = 0
@@ -146,7 +166,11 @@ def probe_mailbox(email: str, mx_hosts: list[dict]) -> SmtpResult:
         result = _probe_host(host, email, timeout)
         if result.status in {"accepted", "rejected"}:
             if result.confident:
-                _smtp_cache[cache_key] = (time.monotonic(), result)
+                with _smtp_cache_lock:
+                    _smtp_cache[cache_key] = (time.monotonic(), result)
+                    _smtp_cache.move_to_end(cache_key)
+                    while len(_smtp_cache) > _SMTP_CACHE_MAX_ENTRIES:
+                        _smtp_cache.popitem(last=False)
             return result
         last = result
         if result.status == "blocked":
@@ -155,8 +179,16 @@ def probe_mailbox(email: str, mx_hosts: list[dict]) -> SmtpResult:
     return last
 
 
+_REJECT_REASONS = {
+    "mailbox_unknown": "mailbox does not exist",
+    "mailbox_disabled": "mailbox is disabled",
+    "mailbox_full": "mailbox is full and cannot receive mail",
+}
+
+
 def classify_rcpt_response(host: str, code: int, message: bytes | str) -> SmtpResult:
     text = message.decode(errors="ignore") if isinstance(message, bytes) else str(message)
+    snippet = " ".join(text.split())[:160]
 
     if 200 <= code < 300:
         return SmtpResult(
@@ -166,19 +198,20 @@ def classify_rcpt_response(host: str, code: int, message: bytes | str) -> SmtpRe
         )
 
     if code >= 500:
-        kind = classify_smtp_reject_text(text)
-        if kind == "mailbox_unknown":
+        kind = classify_smtp_reject_text(f"{code} {text}")
+        if kind in _REJECT_REASONS:
             return SmtpResult(
                 status="rejected",
-                reason=f"SMTP indicates mailbox unknown at {host} (code {code}): {text[:120]}",
+                reason=f"Mail server {host} says the {_REJECT_REASONS[kind]} (code {code}): {snippet}",
                 confident=True,
+                kind=kind,
             )
         if kind == "policy":
             return SmtpResult(
                 status="unknown",
                 reason=(
-                    f"SMTP policy/anti-abuse response from {host} "
-                    f"(code {code}) — not treated as mailbox proof: {text[:120]}"
+                    f"Mail server {host} refused the check for policy/anti-abuse reasons "
+                    f"(code {code}); this is not evidence about the mailbox: {snippet}"
                 ),
                 confident=False,
                 testable=False,
@@ -186,8 +219,8 @@ def classify_rcpt_response(host: str, code: int, message: bytes | str) -> SmtpRe
         return SmtpResult(
             status="unknown",
             reason=(
-                f"Ambiguous SMTP reject from {host} (code {code}). "
-                f"Cannot confidently say the mailbox is invalid: {text[:120]}"
+                f"Ambiguous rejection from {host} (code {code}); cannot confidently "
+                f"say the mailbox is invalid: {snippet}"
             ),
             confident=False,
         )
@@ -195,7 +228,7 @@ def classify_rcpt_response(host: str, code: int, message: bytes | str) -> SmtpRe
     if 400 <= code < 500:
         return SmtpResult(
             status="unknown",
-            reason=f"Temporary SMTP response from {host} (code {code}): {text[:120]}",
+            reason=f"Temporary response from {host} (code {code}), e.g. greylisting: {snippet}",
             confident=False,
             retryable=True,
         )
@@ -290,19 +323,7 @@ def _probe_host(host: str, email: str, timeout: int) -> SmtpResult:
             "unknown", f"SMTP MAIL FROM rejected by {host} (code {exc.code}): {exc.text}"
         )
     except smtplib.SMTPResponseException as exc:
-        text = str(exc.smtp_error)
-        kind = classify_smtp_reject_text(text)
-        if exc.smtp_code >= 500 and kind == "mailbox_unknown":
-            return SmtpResult(
-                status="rejected",
-                reason=f"SMTP error from {host} (code {exc.smtp_code})",
-                confident=True,
-            )
-        return SmtpResult(
-            status="unknown",
-            reason=f"SMTP response exception from {host} (code {exc.smtp_code})",
-            confident=False,
-        )
+        return classify_rcpt_response(host, int(exc.smtp_code), exc.smtp_error)
     except Exception as exc:  # noqa: BLE001
         mapped = _connection_failure(host, exc, at_open=server is None)
         if mapped is not None:
@@ -314,7 +335,7 @@ def _probe_host(host: str, email: str, timeout: int) -> SmtpResult:
 
 def generate_unlikely_local_part() -> str:
     suffix = "".join(random.choices(string.ascii_lowercase + string.digits, k=16))
-    return f"no-mailbox-{suffix}-poc"
+    return f"vm-probe-{suffix}"
 
 
 # ---------------------------------------------------------------------------
@@ -424,8 +445,8 @@ def probe_domain_session(
 
     if not settings.smtp_check_enabled:
         return finish_all(_untestable("skipped", "SMTP checks disabled by configuration"))
-    if skip_probe_for(domain):
-        return finish_all(major_provider_result(domain))
+    if skip_probe_for(domain, mx_hosts):
+        return finish_all(major_provider_result(domain, mx_hosts))
 
     hosts = [str(mx.get("host")) for mx in mx_hosts if mx.get("host")]
     hosts = hosts[: max(1, settings.smtp_max_mx_attempts)]

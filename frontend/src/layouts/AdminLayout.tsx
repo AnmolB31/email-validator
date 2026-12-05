@@ -1,5 +1,6 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Logo } from "../components/Logo";
+import { SignInNotice } from "../components/SignInNotice";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { UserMenu } from "../components/UserMenu";
 import { useAuth } from "../auth/AuthContext";
@@ -114,6 +115,7 @@ export function AdminLayout() {
           </header>
 
           <main className="page flex-1 px-4 md:px-8">
+            <SignInNotice />
             <Outlet />
           </main>
         </div>

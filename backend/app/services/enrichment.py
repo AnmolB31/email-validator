@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+import time
 import urllib.error
 import urllib.request
+from collections import OrderedDict
 from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Any
@@ -155,28 +158,67 @@ def detect_smtp_provider(mx_hosts: list[dict]) -> str | None:
     return None
 
 
+_AGE_CACHE_OK_SECONDS = 7 * 24 * 3600  # registration dates do not change
+_AGE_CACHE_MISS_SECONDS = 3600  # retry failed lookups after an hour
+_AGE_CACHE_MAX = 50_000
+_age_cache: "OrderedDict[str, tuple[float, int | None]]" = OrderedDict()
+_age_cache_lock = threading.Lock()
+
+
+def clear_domain_age_cache() -> None:
+    with _age_cache_lock:
+        _age_cache.clear()
+
+
 def lookup_domain_age_days(domain: str | None) -> int | None:
-    """Best-effort RDAP registration age. Returns None on failure."""
+    """Registration age from RDAP (registry data). Returns None when unknown.
+
+    Cached per registrable domain, skipped for free-mail providers (their age
+    says nothing about the address), and bounded to one short HTTP request so
+    a slow registry never stalls a verification.
+    """
     if not domain:
         return None
-    domain = domain.strip().lower().rstrip(".")
-    settings = get_settings()
-    timeout = max(2, min(settings.dns_timeout_seconds + 2, 6))
-    urls = [
+    from app.services.provider_policy import mx_provider_key
+
+    registrable = mx_provider_key(domain.strip().lower().rstrip("."))
+    if not registrable or "." not in registrable or is_free_email_domain(registrable):
+        return None
+
+    now = time.monotonic()
+    with _age_cache_lock:
+        hit = _age_cache.get(registrable)
+        if hit and hit[0] > now:
+            _age_cache.move_to_end(registrable)
+            created_ordinal = hit[1]
+            if created_ordinal is None:
+                return None
+            return max(0, datetime.now(timezone.utc).toordinal() - created_ordinal)
+
+    age = _fetch_rdap_age(registrable)
+    created = None if age is None else datetime.now(timezone.utc).toordinal() - age
+    ttl = _AGE_CACHE_OK_SECONDS if age is not None else _AGE_CACHE_MISS_SECONDS
+    with _age_cache_lock:
+        _age_cache[registrable] = (time.monotonic() + ttl, created)
+        _age_cache.move_to_end(registrable)
+        while len(_age_cache) > _AGE_CACHE_MAX:
+            _age_cache.popitem(last=False)
+    return age
+
+
+def _fetch_rdap_age(domain: str) -> int | None:
+    timeout = max(2, min(get_settings().dns_timeout_seconds + 1, 4))
+    # rdap.org redirects to the authoritative registry for any TLD
+    req = urllib.request.Request(
         f"https://rdap.org/domain/{domain}",
-        f"https://rdap.verisign.com/com/v1/domain/{domain}",
-    ]
-    for url in urls:
-        try:
-            req = urllib.request.Request(url, headers={"Accept": "application/rdap+json, application/json"})
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-            age = _age_from_rdap(data)
-            if age is not None:
-                return age
-        except Exception:  # noqa: BLE001
-            continue
-    return None
+        headers={"Accept": "application/rdap+json, application/json", "User-Agent": "Vali-Mail/1.0"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read(512_000).decode("utf-8", errors="ignore"))
+    except Exception:  # noqa: BLE001 - network/HTTP/JSON errors → unknown
+        return None
+    return _age_from_rdap(data)
 
 
 def _age_from_rdap(data: dict[str, Any]) -> int | None:

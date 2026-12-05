@@ -91,7 +91,23 @@ def test_smtp_confident_reject_major_penalty():
     )
     assert result.score <= 55
     assert result.status == "invalid"
-    assert any("mailbox unknown" in r.lower() or "confident" in r.lower() for r in result.reasons)
+    assert any("does not exist" in r.lower() for r in result.reasons)
+
+
+def test_full_mailbox_reason_names_the_real_cause():
+    result = compute_score(
+        syntax_ok=True,
+        domain_ok=True,
+        mx_ok=True,
+        disposable=False,
+        role_based=False,
+        smtp_status="rejected",
+        catch_all=False,
+        smtp_confident=True,
+        smtp_kind="mailbox_full",
+    )
+    assert result.status == "invalid"
+    assert any("mailbox is full" in r.lower() for r in result.reasons)
 
 
 def test_smtp_ambiguous_reject_not_hard_invalid():

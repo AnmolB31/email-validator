@@ -1,18 +1,45 @@
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
 from app.deps import get_current_user
 from app.models import AuthSession, User
-from app.schemas import LoginRequest, RegisterRequest, TokenResponse, UserPublic
+from app.schemas import (
+    AuthConfigResponse,
+    ForgotPasswordRequest,
+    GoogleAuthRequest,
+    LoginRequest,
+    MessageResponse,
+    RegisterRequest,
+    ResetPasswordRequest,
+    ResetTokenRequest,
+    TokenResponse,
+    UserPublic,
+)
 from app.services.account_validation import (
     assert_unique_email,
     assert_unique_username,
+    generate_unique_username,
+    validate_full_name,
 )
 from app.services.credits import ensure_wallet_for_new_user
+from app.services.email_verification import (
+    MailDeliveryError,
+    mark_verified,
+    send_verification_email,
+    verify_email_token,
+)
+from app.services.google_auth import GoogleAuthError, verify_google_id_token
+from app.services.password_reset import (
+    check_reset_token,
+    request_password_reset,
+    reset_password,
+)
 from app.services.security import (
     create_access_token,
     hash_password,
@@ -96,6 +123,10 @@ def register(
     db.commit()
     db.refresh(user)
     ensure_wallet_for_new_user(db, user, is_seed_admin=False)
+    if get_settings().require_email_verification:
+        send_verification_email(db, user, respect_cooldown=False)
+    else:
+        mark_verified(db, user)
     return _issue_session(db, user, request)
 
 
@@ -152,3 +183,175 @@ def logout_all(
     for session in sessions:
         session.revoked_at = now
     db.commit()
+
+
+# ---------------------------------------------------------------------------
+# Sign in with Google
+# ---------------------------------------------------------------------------
+
+GOOGLE_ONLY_PASSWORD_HASH = "!google-sign-in-only"
+
+
+@router.get("/config", response_model=AuthConfigResponse)
+def auth_config() -> AuthConfigResponse:
+    """Public sign-in options for the login page."""
+    settings = get_settings()
+    return AuthConfigResponse(
+        google_client_id=settings.google_client_id.strip() or None,
+        password_reset_enabled=True,
+    )
+
+
+@router.post("/google", response_model=TokenResponse)
+def google_sign_in(
+    payload: GoogleAuthRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> TokenResponse:
+    """Sign in or sign up with a Google ID token (Google Identity Services)."""
+    try:
+        identity = verify_google_id_token(payload.credential)
+    except GoogleAuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    notice: str | None = None
+    user = db.query(User).filter(User.google_sub == identity.sub).first()
+    if user is None:
+        user = db.query(User).filter(func.lower(User.email) == identity.email).first()
+        if user is not None:
+            if user.google_sub and user.google_sub != identity.sub:
+                raise HTTPException(
+                    status_code=409,
+                    detail="This email is already linked to a different Google account",
+                )
+            # Link. If the address was never verified, whoever registered it
+            # first may not be its owner: their password must stop working
+            # now that Google has proven who owns the address.
+            now = datetime.now(timezone.utc)
+            had_password = not (user.password_hash or "").startswith("!")
+            was_verified = user.email_verified_at is not None
+            user.google_sub = identity.sub
+            mark_verified(db, user, commit=False)
+            if had_password and not was_verified:
+                user.password_hash = GOOGLE_ONLY_PASSWORD_HASH
+                db.query(AuthSession).filter(
+                    AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None)
+                ).update({AuthSession.revoked_at: now}, synchronize_session=False)
+                notice = (
+                    "Your account is now linked to Google. For security, your previous "
+                    "password was turned off — use “Forgot password” if you want one again."
+                )
+            db.commit()
+            db.refresh(user)
+        else:
+            full_name = identity.name
+            try:
+                full_name = validate_full_name(full_name)
+            except ValueError:
+                full_name = (full_name or identity.email.split("@")[0])[:120]
+            user = User(
+                email=identity.email,
+                username=generate_unique_username(db, identity.email.split("@")[0]),
+                full_name=full_name,
+                password_hash=GOOGLE_ONLY_PASSWORD_HASH,
+                role="user",
+                is_active=True,
+                google_sub=identity.sub,
+                email_verified_at=datetime.now(timezone.utc),
+            )
+            db.add(user)
+            try:
+                db.commit()
+            except IntegrityError:
+                # Two simultaneous first sign-ins: the other request created it
+                db.rollback()
+                user = db.query(User).filter(User.google_sub == identity.sub).first()
+                if user is None:
+                    raise HTTPException(status_code=409, detail="Please try again") from None
+            else:
+                db.refresh(user)
+                ensure_wallet_for_new_user(db, user, is_seed_admin=False)
+
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Account is disabled")
+    response = _issue_session(db, user, request)
+    response.notice = notice
+    return response
+
+
+# ---------------------------------------------------------------------------
+# Forgot / reset password
+# ---------------------------------------------------------------------------
+
+FORGOT_MESSAGE = (
+    "If an account exists for that email, we've sent a link to reset the password. "
+    "Check your inbox and spam folder."
+)
+
+
+@router.post("/forgot-password", response_model=MessageResponse)
+def forgot_password(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    # Same answer whether or not the account exists (no account enumeration)
+    ip, _ = _client_meta(request)
+    request_password_reset(db, str(payload.email), ip=ip)
+    return MessageResponse(message=FORGOT_MESSAGE)
+
+
+@router.post("/reset-password/verify", response_model=MessageResponse)
+def verify_reset_token(
+    payload: ResetTokenRequest,
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Lets the reset page say 'link expired' before the user types a password."""
+    check_reset_token(db, payload.token)
+    return MessageResponse(message="Reset link is valid")
+
+
+@router.post("/reset-password", response_model=MessageResponse)
+def reset_password_endpoint(
+    payload: ResetPasswordRequest,
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    reset_password(db, payload.token, payload.password)
+    return MessageResponse(message="Your password has been reset. Sign in with your new password.")
+
+
+# ---------------------------------------------------------------------------
+# Email verification
+# ---------------------------------------------------------------------------
+
+
+@router.post("/verify-email", response_model=UserPublic)
+def verify_email(
+    payload: ResetTokenRequest,
+    db: Session = Depends(get_db),
+) -> UserPublic:
+    """Confirm an address from the emailed link (works without being signed in)."""
+    return user_to_public(verify_email_token(db, payload.token))
+
+
+@router.post("/resend-verification", response_model=MessageResponse)
+def resend_verification(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    if user.email_verified_at is not None:
+        return MessageResponse(message="Your email address is already verified.")
+    try:
+        sent = send_verification_email(db, user, wait=True)
+    except MailDeliveryError:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="We could not send the email right now. Please try again in a few minutes.",
+        )
+    if sent is None:
+        cooldown = get_settings().email_verification_cooldown_seconds
+        raise HTTPException(
+            status_code=429,
+            detail=f"A link was sent less than {cooldown} seconds ago. Check your inbox and spam folder.",
+        )
+    return MessageResponse(message=f"We sent a new verification link to {user.email}.")

@@ -1,293 +1,153 @@
-"""Local deliverability helpers: auth DNS, blacklist, email pattern finder.
+"""Deliverability services: email finder and mailbox-activity heuristic.
 
-All checks are best-effort with short timeouts. No paid APIs.
+Auth DNS checks (SPF/DKIM/DMARC/MX) live in ``dns_auth`` and blocklist checks
+in ``dnsbl``; both are re-exported here.
 """
 
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
-
-import dns.exception
-import dns.resolver
 
 from app.config import get_settings
 from app.services.validator import validate_email_address
 
-DNSBL_ZONES = (
-    "zen.spamhaus.org",
-    "bl.spamcop.net",
-    "b.barracudacentral.org",
-    "dnsbl.sorbs.net",
+# Auth DNS and blocklist checks live in dedicated modules; re-exported here
+# so existing imports keep working.
+from app.services.dns_auth import (  # noqa: E402
+    check_dmarc,
+    check_email_auth,
+    normalize_domain,
+)
+from app.services.dnsbl import check_blacklists  # noqa: E402
+
+# Most common corporate address patterns, most likely first (used to rank
+# candidates the mail server cannot tell apart, e.g. on catch-all domains).
+FINDER_PATTERNS: tuple[tuple[str, str], ...] = (
+    ("{first}.{last}", "first.last"),
+    ("{first}", "first"),
+    ("{f}{last}", "flast"),
+    ("{first}{last}", "firstlast"),
+    ("{first}{l}", "firstl"),
+    ("{f}.{last}", "f.last"),
+    ("{first}_{last}", "first_last"),
+    ("{first}-{last}", "first-last"),
+    ("{last}.{first}", "last.first"),
+    ("{last}", "last"),
 )
 
-DKIM_SELECTORS = ("default", "google", "selector1", "selector2", "k1", "s1", "mail")
+_STATUS_RANK = {"valid": 0, "risky": 1, "unknown": 2, "invalid": 3}
+_CONFIDENCE_RANK = {"high": 0, "medium": 1, "low": 2}
 
 
-def _resolver() -> dns.resolver.Resolver:
+def _ascii_name(value: str) -> str:
+    """José-María → josemaria (transliterate instead of dropping letters)."""
+    decomposed = unicodedata.normalize("NFKD", value or "")
+    ascii_only = decomposed.encode("ascii", "ignore").decode("ascii").lower()
+    return re.sub(r"[^a-z]", "", ascii_only)
+
+
+def _validate_candidates(emails: list[str]) -> list[Any]:
+    """Validate all candidates in one SMTP session per domain (one catch-all probe)."""
+    from app.services.bulk_engine import BulkEngine
+
     settings = get_settings()
-    r = dns.resolver.Resolver()
-    r.lifetime = settings.dns_timeout_seconds
-    r.timeout = settings.dns_timeout_seconds
-    return r
-
-
-def _safe_txt(name: str) -> list[str]:
-    try:
-        answers = _resolver().resolve(name, "TXT")
-        records: list[str] = []
-        for rdata in answers:
-            parts = [p.decode() if isinstance(p, bytes) else str(p) for p in rdata.strings]
-            records.append("".join(parts))
-        return records
-    except Exception:  # noqa: BLE001
-        return []
-
-
-def _safe_mx(domain: str) -> list[dict[str, Any]]:
-    try:
-        answers = _resolver().resolve(domain, "MX")
-        hosts = []
-        for rdata in answers:
-            host = str(rdata.exchange).rstrip(".").lower()
-            if host:
-                hosts.append({"host": host, "preference": int(rdata.preference)})
-        return sorted(hosts, key=lambda h: h["preference"])
-    except Exception:  # noqa: BLE001
-        return []
-
-
-def _safe_a(domain: str) -> list[str]:
-    try:
-        answers = _resolver().resolve(domain, "A")
-        return [str(r) for r in answers]
-    except Exception:  # noqa: BLE001
-        return []
-
-
-def check_email_auth(domain: str) -> dict[str, Any]:
-    domain = domain.strip().lower().lstrip("@")
-    if not domain or not re.match(r"^[a-z0-9.-]+\.[a-z]{2,}$", domain):
-        return {"ok": False, "error": "Enter a valid domain (e.g. example.com)"}
-
-    mx = _safe_mx(domain)
-    spf_records = [t for t in _safe_txt(domain) if t.lower().startswith("v=spf1")]
-    dmarc_records = [t for t in _safe_txt(f"_dmarc.{domain}") if "v=dmarc1" in t.lower()]
-
-    dkim_found: list[dict[str, str]] = []
-    for selector in DKIM_SELECTORS:
-        records = _safe_txt(f"{selector}._domainkey.{domain}")
-        for rec in records:
-            if "v=dkim1" in rec.lower() or "p=" in rec.lower():
-                dkim_found.append({"selector": selector, "record": rec[:180]})
-                break
-
-    spf_ok = len(spf_records) > 0
-    dmarc_ok = len(dmarc_records) > 0
-    dkim_ok = len(dkim_found) > 0
-    mx_ok = len(mx) > 0
-
-    score = 0
-    score += 25 if mx_ok else 0
-    score += 25 if spf_ok else 0
-    score += 25 if dkim_ok else 0
-    score += 25 if dmarc_ok else 0
-
-    issues: list[str] = []
-    if not mx_ok:
-        issues.append("No MX records found")
-    if not spf_ok:
-        issues.append("SPF record missing")
-    if not dkim_ok:
-        issues.append("No common DKIM selectors found (default/google/selector1/...)")
-    if not dmarc_ok:
-        issues.append("DMARC record missing at _dmarc." + domain)
-
-    return {
-        "ok": True,
-        "domain": domain,
-        "score": score,
-        "grade": "A" if score == 100 else "B" if score >= 75 else "C" if score >= 50 else "D",
-        "mx": {"ok": mx_ok, "hosts": mx},
-        "spf": {"ok": spf_ok, "records": spf_records},
-        "dkim": {"ok": dkim_ok, "selectors": dkim_found},
-        "dmarc": {"ok": dmarc_ok, "records": dmarc_records, "policy": _parse_dmarc_policy(dmarc_records)},
-        "issues": issues,
-    }
-
-
-def _parse_dmarc_policy(records: list[str]) -> dict[str, Any]:
-    if not records:
-        return {"p": None, "rua": None, "pct": None, "raw": None}
-    raw = records[0]
-    parts = {}
-    for chunk in raw.split(";"):
-        chunk = chunk.strip()
-        if "=" in chunk:
-            k, v = chunk.split("=", 1)
-            parts[k.strip().lower()] = v.strip()
-    return {
-        "p": parts.get("p"),
-        "sp": parts.get("sp"),
-        "rua": parts.get("rua"),
-        "ruf": parts.get("ruf"),
-        "pct": parts.get("pct"),
-        "adkim": parts.get("adkim"),
-        "aspf": parts.get("aspf"),
-        "raw": raw,
-    }
-
-
-def check_dmarc(domain: str) -> dict[str, Any]:
-    result = check_email_auth(domain)
-    if not result.get("ok"):
-        return result
-    policy = result["dmarc"]["policy"]
-    recommendations: list[str] = []
-    if not result["dmarc"]["ok"]:
-        recommendations.append("Publish a DMARC TXT record at _dmarc." + domain)
-        recommendations.append('Start with v=DMARC1; p=none; rua=mailto:dmarc@' + domain)
-    else:
-        p = (policy.get("p") or "").lower()
-        if p == "none":
-            recommendations.append("Policy is monitor-only (p=none). Move to quarantine/reject after reviewing reports.")
-        elif p == "quarantine":
-            recommendations.append("Good progress — consider p=reject when confident.")
-        elif p == "reject":
-            recommendations.append("Strong policy (p=reject). Keep monitoring aggregate reports.")
-        if not policy.get("rua"):
-            recommendations.append("Add rua= to receive aggregate DMARC reports.")
-    return {
-        "ok": True,
-        "domain": domain.strip().lower().lstrip("@"),
-        "present": result["dmarc"]["ok"],
-        "policy": policy,
-        "records": result["dmarc"]["records"],
-        "recommendations": recommendations,
-    }
-
-
-def check_blacklists(target: str) -> dict[str, Any]:
-    target = target.strip().lower()
-    if not target:
-        return {"ok": False, "error": "Enter a domain or IPv4 address"}
-
-    ip = target
-    resolved_from: str | None = None
-    if not re.match(r"^\d{1,3}(\.\d{1,3}){3}$", target):
-        domain = target.lstrip("@")
-        ips = _safe_a(domain)
-        if not ips:
-            return {
-                "ok": True,
-                "target": target,
-                "ip": None,
-                "listed": [],
-                "clean": [],
-                "unknown": list(DNSBL_ZONES),
-                "summary": "Could not resolve domain A record — blacklist check inconclusive",
-                "listed_count": 0,
-            }
-        ip = ips[0]
-        resolved_from = domain
-
-    octets = ip.split(".")
-    if len(octets) != 4:
-        return {"ok": False, "error": "Only IPv4 blacklist checks are supported in this POC"}
-    reversed_ip = ".".join(reversed(octets))
-
-    listed: list[dict[str, str]] = []
-    clean: list[str] = []
-    unknown: list[str] = []
-
-    for zone in DNSBL_ZONES:
-        query = f"{reversed_ip}.{zone}"
-        try:
-            answers = _resolver().resolve(query, "A")
-            codes = [str(a) for a in answers]
-            listed.append({"zone": zone, "codes": ", ".join(codes)})
-        except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
-            clean.append(zone)
-        except Exception:  # noqa: BLE001
-            unknown.append(zone)
-
-    return {
-        "ok": True,
-        "target": target,
-        "ip": ip,
-        "resolved_from": resolved_from,
-        "listed": listed,
-        "clean": clean,
-        "unknown": unknown,
-        "listed_count": len(listed),
-        "summary": (
-            f"Listed on {len(listed)} DNSBL(s)"
-            if listed
-            else "Not listed on checked DNSBLs (best-effort POC)"
-        ),
-    }
+    engine = BulkEngine(settings=settings.model_copy(update={"bulk_smtp_time_budget_seconds": 20}))
+    results: list[Any] = [None] * len(emails)
+    for batch in engine.run(emails):
+        for idx, result in batch:
+            results[idx] = result
+    return results
 
 
 def find_email_candidates(first_name: str, last_name: str, domain: str) -> dict[str, Any]:
-    first = re.sub(r"[^a-z]", "", first_name.strip().lower())
-    last = re.sub(r"[^a-z]", "", last_name.strip().lower())
-    domain = domain.strip().lower().lstrip("@")
-
-    if not first or not last or not domain:
+    first = _ascii_name(first_name)
+    last = _ascii_name(last_name)
+    if not first or not last or not (domain or "").strip():
         return {"ok": False, "error": "First name, last name, and domain are required"}
-    if not re.match(r"^[a-z0-9.-]+\.[a-z]{2,}$", domain):
-        return {"ok": False, "error": "Enter a valid domain"}
+    name = normalize_domain(domain)
+    if not name:
+        return {"ok": False, "error": "Enter a valid domain (e.g. acme.com)"}
 
-    fi = first[0]
-    li = last[0]
-    patterns = [
-        (f"{first}.{last}@{domain}", "first.last"),
-        (f"{first}{last}@{domain}", "firstlast"),
-        (f"{fi}{last}@{domain}", "flast"),
-        (f"{first}{li}@{domain}", "firstl"),
-        (f"{first}_{last}@{domain}", "first_last"),
-        (f"{first}-{last}@{domain}", "first-last"),
-        (f"{fi}.{last}@{domain}", "f.last"),
-        (f"{first}@{domain}", "first"),
-    ]
-
-    # Deduplicate while preserving order
+    values = {"first": first, "last": last, "f": first[0], "l": last[0]}
     seen: set[str] = set()
-    unique_patterns: list[tuple[str, str]] = []
-    for email, label in patterns:
+    patterns: list[tuple[str, str, int]] = []
+    for prior, (template, label) in enumerate(FINDER_PATTERNS):
+        email = f"{template.format(**values)}@{name}"
         if email not in seen:
             seen.add(email)
-            unique_patterns.append((email, label))
+            patterns.append((email, label, prior))
 
+    results = _validate_candidates([p[0] for p in patterns])
+    catch_all = any(getattr(r, "catch_all", None) is True for r in results if r is not None)
     candidates = []
-    for email, label in unique_patterns[:8]:
-        result = validate_email_address(email)
+    for (email, label, prior), result in zip(patterns, results):
+        if result is None:
+            continue
+        smtp_status = getattr(result, "smtp_status", "unknown")
+        confirmed = (
+            smtp_status == "accepted"
+            and bool(getattr(result, "smtp_confident", False))
+            and getattr(result, "catch_all", None) is False
+        )
         candidates.append(
             {
                 "email": email,
                 "pattern": label,
                 "status": result.status,
+                "confidence": getattr(result, "confidence", "low"),
+                "confirmed": confirmed,
                 "score": result.score,
                 "risk": result.risk,
                 "syntax_valid": result.syntax_valid,
                 "domain_valid": result.domain_valid,
                 "mx_valid": result.mx_valid,
-                "smtp_status": result.smtp_status,
+                "smtp_status": smtp_status,
                 "reason": result.reason,
+                "_prior": prior,
             }
         )
 
-    candidates.sort(key=lambda c: c["score"], reverse=True)
+    candidates.sort(
+        key=lambda c: (
+            not c["confirmed"],
+            _STATUS_RANK.get(c["status"], 9),
+            _CONFIDENCE_RANK.get(c["confidence"], 9),
+            c["_prior"],
+        )
+    )
+    for c in candidates:
+        c.pop("_prior", None)
+
+    confirmed_count = sum(1 for c in candidates if c["confirmed"])
+    if confirmed_count:
+        note = (
+            f"The mail server confirmed {confirmed_count} address(es). "
+            "Unconfirmed candidates are ranked by how common the pattern is."
+        )
+    elif catch_all:
+        note = (
+            f"{name} accepts mail for any address (catch-all), so no candidate can be "
+            "confirmed. Candidates are ranked by how common the pattern is."
+        )
+    elif candidates and not candidates[0]["mx_valid"]:
+        note = f"{name} cannot receive email (no usable MX records)."
+    else:
+        note = (
+            "The mail server did not confirm any address (many providers block "
+            "mailbox checks). Candidates are ranked by how common the pattern is."
+        )
     return {
         "ok": True,
-        "domain": domain,
+        "domain": name,
         "query": {"first_name": first_name.strip(), "last_name": last_name.strip()},
+        "catch_all": catch_all,
+        "confirmed_count": confirmed_count,
+        "best_guess": candidates[0]["email"] if candidates else None,
         "candidates": candidates,
-        "note": (
-            "Candidates are generated from common corporate patterns and scored with the "
-            "local validation engine. This does not guarantee the person uses that address."
-        ),
+        "note": note,
     }
 
 

@@ -20,6 +20,9 @@ def user_to_public(user: User) -> UserPublic:
         plan=plan,  # type: ignore[arg-type]
         plan_period_start=user.plan_period_start,
         is_active=user.is_active,
+        email_verified=user.email_verified_at is not None,
         created_at=user.created_at,
+        has_password=not (user.password_hash or "").startswith("!"),
+        google_linked=bool(getattr(user, "google_sub", None)),
         service_grants=None if user.role == "admin" else get_user_grants(user),
     )

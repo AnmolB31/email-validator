@@ -21,20 +21,20 @@ def get_stats(
     user: User = Depends(require_end_user),
 ) -> StatsResponse:
     base = apply_owner_scope(db.query(Verification), user, Verification.user_id)
-    total = base.with_entities(func.count(Verification.id)).scalar() or 0
 
-    def count_status(status: str) -> int:
-        q = apply_owner_scope(
-            db.query(func.count(Verification.id)).filter(Verification.status == status),
-            user,
-            Verification.user_id,
-        )
-        return q.scalar() or 0
-
-    valid_count = count_status("valid")
-    invalid_count = count_status("invalid")
-    risky_count = count_status("risky")
-    unknown_count = count_status("unknown")
+    # One aggregate query instead of loading rows into Python: users with a
+    # few 50k-row bulk jobs would otherwise pull hundreds of thousands of rows.
+    status_counts = {
+        status: count
+        for status, count in base.with_entities(
+            Verification.status, func.count(Verification.id)
+        ).group_by(Verification.status)
+    }
+    valid_count = int(status_counts.get("valid", 0))
+    invalid_count = int(status_counts.get("invalid", 0))
+    risky_count = int(status_counts.get("risky", 0))
+    unknown_count = int(status_counts.get("unknown", 0))
+    total = int(sum(status_counts.values()))
 
     def pct(n: int) -> float:
         return round((n / total) * 100, 1) if total else 0.0
@@ -60,21 +60,32 @@ def get_stats(
     recent_rows = recent_q.order_by(Verification.created_at.desc()).limit(10).all()
     recent = [HistoryItem(**verification_to_history_item(row)) for row in recent_rows]
 
-    since = datetime.now(timezone.utc) - timedelta(days=13)
-    activity_q = apply_owner_scope(
-        db.query(Verification).filter(Verification.created_at >= since),
-        user,
-        Verification.user_id,
+    since = (datetime.now(timezone.utc) - timedelta(days=13)).replace(
+        hour=0, minute=0, second=0, microsecond=0
     )
-    activity_rows = activity_q.order_by(Verification.created_at.asc()).all()
+    if db.get_bind().dialect.name == "postgresql":
+        day_expr = func.to_char(func.timezone("UTC", Verification.created_at), "YYYY-MM-DD")
+    else:  # SQLite stores the UTC wall-clock time as text
+        day_expr = func.date(Verification.created_at)
+    activity_rows = (
+        apply_owner_scope(
+            db.query(day_expr, Verification.status, func.count(Verification.id)).filter(
+                Verification.created_at >= since
+            ),
+            user,
+            Verification.user_id,
+        )
+        .group_by(day_expr, Verification.status)
+        .all()
+    )
 
     buckets: dict[str, dict[str, int]] = defaultdict(
         lambda: {"valid": 0, "invalid": 0, "risky": 0, "unknown": 0, "total": 0}
     )
-    for row in activity_rows:
-        day = row.created_at.astimezone(timezone.utc).strftime("%Y-%m-%d")
-        buckets[day][row.status] = buckets[day].get(row.status, 0) + 1
-        buckets[day]["total"] += 1
+    for day, status, count in activity_rows:
+        key = str(day)[:10]
+        buckets[key][status] = buckets[key].get(status, 0) + int(count)
+        buckets[key]["total"] += int(count)
 
     activity = []
     for i in range(14):

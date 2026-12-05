@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Logo } from "../components/Logo";
+import { SignInNotice } from "../components/SignInNotice";
+import { VerifyEmailGate } from "../components/VerifyEmailGate";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { UserMenu } from "../components/UserMenu";
 import { useAuth } from "../auth/AuthContext";
@@ -33,6 +35,8 @@ function navClass(isActive: boolean) {
 
 export function AppLayout() {
   const { user, logout } = useAuth();
+  // New email/password accounts must confirm their address before using services
+  const needsVerification = user?.role === "user" && user.email_verified === false;
   const { balance, outOfCredits, hasService } = useCredits();
   const navigate = useNavigate();
   const location = useLocation();
@@ -137,7 +141,8 @@ export function AppLayout() {
       </header>
 
       <main className="shell page w-full flex-1">
-        <Outlet />
+        <SignInNotice />
+        {needsVerification ? <VerifyEmailGate /> : <Outlet />}
       </main>
 
       <footer className="border-t border-line bg-[var(--bg-soft)]">

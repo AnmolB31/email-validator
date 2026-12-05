@@ -65,6 +65,7 @@ backend/
 │   ├── deps.py            # Auth dependencies: get_current_user, require_admin, require_service…
 │   ├── middleware.py      # Request ID + security headers, in-memory rate limiter
 │   ├── api/               # Routers (one file per area)
+│   │   ├── responses.py   # shared VerifyResponse builder (verify + scoring)
 │   │   ├── auth.py        # register / login / me / logout
 │   │   ├── verify.py      # single + batch verification
 │   │   ├── bulk.py        # bulk upload, job worker, status, download, preview
@@ -78,10 +79,11 @@ backend/
 │   ├── services/          # Business logic (no FastAPI routing)
 │   │   ├── validator.py        # orchestrates a single validation → ValidationResult
 │   │   ├── syntax_check.py     # RFC syntax via email-validator
-│   │   ├── dns_check.py        # domain + MX lookup with LRU/TTL cache
+│   │   ├── dns_resolver.py     # shared resolver factory (EDNS0 1232, DNS_NAMESERVERS)
+│   │   ├── dns_check.py        # domain + MX lookup; MX hosts must resolve to public IPs; null MX
 │   │   ├── smtp_check.py       # RCPT TO probing, session reuse, dead-host cache, circuit breaker
 │   │   ├── catchall_check.py   # accept-all detection
-│   │   ├── provider_policy.py  # major-provider list, SMTP reject-text classification
+│   │   ├── provider_policy.py  # probe-blocking + accept-all providers, SMTP reply classification (RFC 3463)
 │   │   ├── disposable_check.py # disposable domain lookup
 │   │   ├── role_check.py       # role prefixes + "toxic" local parts
 │   │   ├── enrichment.py       # free-mail, typo suggestion, names, provider, domain age
@@ -97,7 +99,9 @@ backend/
 │   │   ├── security.py         # bcrypt, JWT
 │   │   ├── privacy.py          # Fernet encryption + HMAC blind index
 │   │   ├── tenancy.py          # per-user row scoping
-│   │   ├── deliverability.py   # SPF/DKIM/DMARC, DNSBL, finder, activity heuristic
+│   │   ├── dns_auth.py         # MX / SPF / DKIM / DMARC analysis (RFC-validated)
+│   │   ├── dnsbl.py            # IP + domain blocklists with per-list return-code handling
+│   │   ├── deliverability.py   # email finder, activity heuristic (re-exports dns_auth/dnsbl)
 │   │   ├── activity.py         # engagement events + activity score
 │   │   ├── outbound_webhooks.py# signed job-completion callbacks, SSRF guard
 │   │   ├── retention.py        # hourly purge of old data
@@ -186,11 +190,13 @@ All settings come from environment variables (or `backend/.env`), parsed by `Set
 | `SMTP_CHECK_ENABLED` | `true` | Master switch for SMTP + catch-all probing |
 | `SMTP_TIMEOUT_SECONDS` | 5 | |
 | `DNS_TIMEOUT_SECONDS` | 3 | |
+| `DNS_NAMESERVERS` | `""` (system) | Comma-separated resolver IPs for **all** lookups. In production use a local caching resolver (Unbound) on `127.0.0.1` |
+| `SPAMHAUS_DQS_KEY` | `""` | Spamhaus DQS key. Public Spamhaus mirrors are non-commercial/low-volume only and refuse public resolvers; a paid service needs DQS. Never shown in responses |
 | `SMTP_HELO_HOST` / `SMTP_MAIL_FROM` | `verify.vali-mail.app` / `verify@vali-mail.app` | Use a domain you own with matching PTR, or many servers reject you |
 | `SMTP_PORT` | 25 | |
 | `SMTP_MAX_MX_ATTEMPTS` | 3 | MX hosts tried per single probe |
 | `VALID_REQUIRES_SMTP_CONFIRMATION` | `false` | Strict mode: only SMTP-confirmed mailboxes are `valid` |
-| `SMTP_PROBE_MAJOR_PROVIDERS` | `""` | Opt in to probing e.g. `gmail.com` (only from a clean IP) |
+| `SMTP_PROBE_MAJOR_PROVIDERS` | `""` | Opt in to probing e.g. `gmail.com,outlook.com` (only from a clean IP with matching PTR). Accept-all providers (Yahoo, AOL, ISPs on Yahoo's MX) are never probed regardless |
 
 ### Bulk engine
 
@@ -222,7 +228,7 @@ All settings come from environment variables (or `backend/.env`), parsed by `Set
 | `WELCOME_CREDITS` / `SEED_ADMIN_CREDITS` | 50 / 10 000 | |
 | `PLAN_FREE_CREDITS` … `PLAN_BUSINESS_CREDITS` | 100 / 2 000 / 10 000 / 25 000 | Monthly allotments |
 | `PLAN_PERIOD_DAYS` | 30 | |
-| `CREDIT_PACK_100` / `_500` / `_2000` / `_10000` | 100 / 500 / 2 000 / 10 000 | Top-up pack sizes |
+| `CREDIT_PACK_100` / `CREDIT_PACK_500` / `CREDIT_PACK_2000` / `CREDIT_PACK_10000` | 100 / 500 / 2 000 / 10 000 | Top-up pack sizes |
 | `CREDIT_COST_VERIFY`, `_BULK_ROW`, `_FINDER`, `_ACTIVITY`, `_SERVER_TEST`, `_DMARC`, `_BLACKLIST` | 1,1,2,1,1,1,1 | Per-call prices |
 | `CREDIT_REFUND_UNKNOWN` | `true` | Refund `unknown` results |
 | `ACTIVITY_PROVIDER` | `blended` | `heuristic` \| `demo_esp` \| `blended` |
@@ -434,11 +440,11 @@ Jobs belong to their owner. Other users get `404`, unless the caller is an admin
 | Method | Path | Grant | Cost | Body | Returns |
 |---|---|---|---|---|---|
 | POST | `/scoring` | `scoring` | 1 (refunded if unknown) | `{email}` | `VerifyResponse` |
-| POST | `/finder` | `finder` | 2 | `{first_name, last_name, domain}` | Ranked address patterns, each validated |
+| POST | `/finder` | `finder` | 2 | `{first_name, last_name, domain}` | Ranked candidates with `confirmed`, `best_guess`, `catch_all` |
 | POST | `/activity` | `activity` | 1 | `{email}` | Activity score, band, telemetry, recommendation |
-| POST | `/server-test` | `server_test` | 1 | `{domain}` | SPF / DKIM (common selectors) / DMARC / MX / A |
-| POST | `/dmarc` | `dmarc` | 1 | `{domain}` | Parsed DMARC policy (`p`, `pct`, `rua`, …) |
-| POST | `/blacklist` | `blacklist` | 1 | `{target}` (IP or domain) | Listings across Spamhaus ZEN, SpamCop, Barracuda, SORBS |
+| POST | `/server-test` | `server_test` | 1 | `{domain, dkim_selector?}` | MX / SPF / DKIM / DMARC states, issues, score, grade, `complete` |
+| POST | `/dmarc` | `dmarc` | 1 | `{domain}` | `state`, parsed + effective policy, inheritance, issues, recommendations |
+| POST | `/blacklist` | `blacklist` | 1 | `{target}` (IPv4, IPv6 or domain) | Per-list results with meaning; `listed` / `clean` / `unknown`, `complete` |
 
 ### Credits: `/api/v1/credits`
 
@@ -495,17 +501,24 @@ raw email
 1. Syntax (email-validator, length ≤ 254) ── fail ──► invalid, score 0, everything else skipped
   │
   ▼
-2. DNS: domain exists? MX hosts? (falls back to A record)       [cache: 60 s TTL, 8192 entries,
-  │       transient errors (timeout/SERVFAIL) → "dns_ambiguous"   transient results not cached]
+2. DNS: domain exists? MX hosts? (falls back to A/AAAA)          [cache: 60 s TTL, 8192 entries,
+  │       • null MX (RFC 7505) → no mail                            transient results not cached]
+  │       • at least one MX host must resolve to a PUBLIC IP (catches parked domains
+  │         with MX → localhost / private IPs / nonexistent hosts); lookup errors are not penalised
+  │       • transient errors (timeout/SERVFAIL) → "dns_ambiguous" 
   ▼
-3. Local signals: disposable domain? role prefix? "toxic" local part (abuse@, spamtrap…)?
+3. Local signals: disposable domain (list OR MX host belongs to a disposable service)?
+  │                role prefix? "toxic" local part (abuse@, spamtrap…)?
   │
   ▼
 4. SMTP (only if MX exists, SMTP enabled, and not disposable/role):
-  │     • major providers (Gmail/Outlook/Yahoo/…) → not probed (they block probes)
+  │     • probe-blocking majors (Gmail/Outlook.com/…) → not probed unless opted in
+  │     • accept-all platforms (Yahoo/AOL/Yahoo-hosted ISPs, detected by domain or MX) → never probed
   │     • otherwise EHLO → MAIL FROM → RCPT TO <target>
-  │     • reply classified: 2xx accepted · 5xx "user unknown" = confident reject
-  │       · 5xx policy/anti-abuse = untestable · 4xx = temporary (greylist)
+  │     • reply classified by RFC 3463 enhanced code first, then provider phrases, then keywords:
+  │       2xx accepted · 5.1.1/5.1.10 + M365 "5.4.1 … Access denied" = mailbox does not exist
+  │       · 5.2.1 disabled · 5.2.2 full (all confident rejects, sub_status says which)
+  │       · 5.7.x / IP-reputation text = policy (untestable, never "invalid") · 4xx = temporary
   │     • dead-host cache (10 min) so an unreachable MX costs one timeout
   ▼
 5. Catch-all: RCPT TO a random unlikely local part on the same domain      [cache 5 min]
@@ -523,7 +536,9 @@ raw email
 9. Per-user allow/block rules override the final status (address_rules.apply_rules)
 ```
 
-**SMTP is evidence, not proof.** Provider anti-abuse rejects are never counted as "mailbox does not exist". Only explicit "user unknown" style 5xx texts (`provider_policy.MAILBOX_UNKNOWN_HINTS`) count as a confident rejection.
+**SMTP is evidence, not proof.** Provider anti-abuse rejects are never counted as "mailbox does not exist". Only replies whose status code or text says the mailbox is unknown, disabled or full count as a confident rejection. Reply samples from Google Workspace, Microsoft 365, Postfix, Exim and cPanel are pinned in `tests/test_smtp_reply_classification.py`.
+
+**Domain age** (single checks only, not bulk) is looked up via RDAP for the registrable domain, cached for 7 days (failures for 1 hour), skipped for free-mail providers, and bounded to one ~4 s request.
 
 **Reference data** in `app/data/` is loaded once (`lru_cache`). Refresh the disposable list with `python scripts/update_disposable_domains.py`, then restart.
 
@@ -620,6 +635,7 @@ Implemented in `services/credits.py`. There is no payment integration yet: admin
 - **`debit()`:** locks the wallet row (`SELECT … FOR UPDATE` on Postgres), returns `402` if the balance is too low, otherwise subtracts and writes a ledger row in the same transaction. A monthly refill check runs first.
 - **`credit()`:** adds credits and writes a ledger row. Used for grants, refills and refunds.
 - **Fair billing:** `unknown` results are refunded (`CREDIT_REFUND_UNKNOWN`).
+- **`charged()` context manager:** every paid endpoint debits inside `with charged(...)`. If the request then fails (bad input → 400, or any server/network error), the debit is refunded in full (`service_key="refund_failed"`). Customers are never billed for a failed request.
 - **New users** get `WELCOME_CREDITS` on the `free` plan. The seed admin gets `SEED_ADMIN_CREDITS`.
 
 | Plan | Credits / month | Price (USD, display) | Auto-refill |
@@ -642,15 +658,21 @@ Refills are **lazy**. `maybe_refill_plan()` runs on `/credits/me`, `/credits/led
 
 ## 14. Deliverability services
 
-All in `services/deliverability.py` and `services/activity.py`. Every check is best-effort DNS with short timeouts. No paid APIs are used.
+Every DNS check separates **missing** (NXDOMAIN / no record) from **unknown** (timeout, SERVFAIL). A failed lookup is never reported as a missing record, and a response with `complete: false` tells the UI the grade is provisional. All lookups use EDNS0 (1232 bytes), so large TXT answers are not truncated.
 
-| Function | What it does |
-|---|---|
-| `check_email_auth(domain)` | SPF TXT, DMARC at `_dmarc.<domain>`, DKIM for selectors `default, google, selector1, selector2, k1, s1, mail`, plus MX and A records |
-| `check_dmarc(domain)` | Parses `v=DMARC1` tags into a policy summary |
-| `check_blacklists(target)` | Resolves a domain to an IP if needed, then queries the reversed IP against 4 DNSBL zones |
-| `find_email_candidates(first, last, domain)` | Builds common patterns (`first.last`, `flast`, `first`…), validates each, and ranks them |
-| `resolve_activity(db, email)` | Combines stored ESP engagement events (by blind index) and/or demo telemetry with a mailbox-quality heuristic, depending on `ACTIVITY_PROVIDER`. Returns a score, band and recommendation |
+| Function | Module | What it does |
+|---|---|---|
+| `check_email_auth(domain, dkim_selector=None)` | `dns_auth` | Runs MX, SPF, DKIM and DMARC in parallel. Score: 25 each (SPF `warning` and DMARC `monitoring` = 15). Grade A–F |
+| ↳ MX | | Null MX, MX hosts that don't resolve (`broken`) |
+| ↳ SPF (RFC 7208) | | Exactly one record, recursive DNS-lookup count (> 10 = permerror), `all` qualifier (`+all`/`?all` = weak), `ptr`, include loops, includes without SPF |
+| ↳ DKIM (RFC 6376) | | ~23 common selectors in parallel, or the customer's own selector (definitive). Revoked keys, **real key size** from the public key (< 2048 flagged) |
+| ↳ DMARC (RFC 7489) | | `v=DMARC1` first, single record, valid `p`, `pct`, `rua`. Subdomains inherit the organizational domain's `sp`/`p` |
+| `check_dmarc(domain)` | `dns_auth` | DMARC state (`missing` / `invalid` / `monitoring` / `enforced` / `unknown`) + recommendations |
+| `check_blacklists(target)` | `dnsbl` | IPv4/IPv6 or domain (up to 4 A/AAAA records). IP lists: Spamhaus ZEN, SpamCop, Barracuda, PSBL, Mailspike. Domain lists: Spamhaus DBL, SURBL. **Each list's return codes are interpreted**: Spamhaus `127.255.255.x` refusals and NXDOMAIN-hijack answers are `unknown`, never `listed`. Listings include their meaning (SBL / XBL / PBL / phishing…). Private/reserved IPs are rejected |
+| `find_email_candidates(first, last, domain)` | `deliverability` | 10 common patterns (accent-safe names). Validated together in one SMTP session per domain with a single catch-all probe. Ranked: confirmed → status → confidence → pattern frequency. Returns `best_guess`, `confirmed_count`, `catch_all` |
+| `resolve_activity(db, email)` | `activity` | Combines stored ESP engagement events (by blind index) and/or demo telemetry with a mailbox-quality heuristic, depending on `ACTIVITY_PROVIDER` |
+
+**Blocklist licensing:** Spamhaus public mirrors are free only for non-commercial, low-volume use, and refuse queries from public resolvers. Set `SPAMHAUS_DQS_KEY` for commercial use. Barracuda requires registering the querying DNS server.
 
 ---
 
@@ -745,14 +767,12 @@ Load test: `python -m tests.load.benchmark_50k`.
 
 ## 20. Known issues and caveats
 
-These were found while reviewing the code. They are listed so they can be prioritized, not fixed silently.
+**Fixed in the Dec 2026 hardening pass:** `.env.example` credit-pack names; charging for bad input / failed requests (now `charged()`); spoofable session IP (now honours `TRUST_PROXY_HEADERS`); constant-time webhook secret check; `/services/scoring` now applies allow/block rules and returns the same payload as `/verify`; refund when a job cannot resume after restart; DNSBL false "listed" results; dead SORBS list; DNS timeouts reported as "missing"; Microsoft 365 unknown-user replies classified as policy; Yahoo-platform accept-all false positives; MX → localhost / nonexistent MX hosts passing as deliverable; uncached domain-age lookups.
 
-1. **`.env.example` credit-pack names don't match the code.** It sets `CREDIT_PACK_STARTER/GROWTH/BUSINESS`, but `Settings` reads `CREDIT_PACK_100/500/2000/10000`. The example values are silently ignored.
-2. **The root `README.md` is partly out of date.** It describes SQLite history, no auth and no Docker, and lists features as "not implemented" (auth, API keys, quotas, Postgres) that now exist. This file and the frontend README are the source of truth.
-3. **Charged even when input is bad.** `/services/server-test`, `/dmarc`, `/blacklist` and `/finder` debit credits *before* validating the domain/target and do not refund when they then return 400.
-4. **Session IP is spoofable.** `auth._client_meta` always trusts `X-Forwarded-For` for the IP stored on `auth_sessions`, even when `TRUST_PROXY_HEADERS=false` (the rate limiter handles this correctly).
-5. **The webhook secret is compared with `!=`** in `webhooks._assert_webhook_secret`, not with `hmac.compare_digest` (a minor timing side channel).
-6. **`/services/scoring` differs from `/verify`.** It does not apply the user's allow/block rules and does not return `confidence` / `catch_all_score` (they fall back to schema defaults).
-7. **No refund when a job fails because its upload went missing after a restart** (`resume_interrupted_jobs`).
-8. **Single-process design.** The rate limiter, caches, job runtime and job queue are all in memory. Scaling out needs Redis plus a real worker queue first.
-9. **SMTP results are best-effort.** Major providers are never probed by default, and "valid / medium confidence" means "domain and MX are verified, mailbox not probed".
+Still open:
+
+1. **The root `README.md` is partly out of date** (describes SQLite-only history, no auth). This file and the frontend README are the source of truth.
+2. **Single-process design.** The rate limiter, caches, job runtime and job queue are all in memory. Scaling out needs Redis plus a real worker queue first.
+3. **Mailbox checks depend on infrastructure, not just code.** Outbound port 25, a clean IP, and a PTR record matching `SMTP_HELO_HOST` are required for SMTP results. Without them, results fall back to DNS/MX evidence ("valid / medium confidence" = domain and MX verified, mailbox not probed).
+4. **Organizational domain is approximated** (last two labels, or three for `co.uk`-style suffixes) for DMARC inheritance and domain age, not the full Public Suffix List.
+5. **`dns_auth.normalize_domain` uses IDNA 2003** (Python's built-in codec); a few newer IDNs may be rejected.

@@ -26,6 +26,14 @@ class DomainRequest(BaseModel):
     domain: str = Field(..., min_length=1, max_length=253)
 
 
+class ServerTestRequest(DomainRequest):
+    dkim_selector: str | None = Field(
+        default=None,
+        max_length=63,
+        description="Your DKIM selector (e.g. 'google', 'selector1'). Omit to try common selectors.",
+    )
+
+
 class TargetRequest(BaseModel):
     target: str = Field(..., min_length=1, max_length=253)
 
@@ -79,12 +87,12 @@ def email_scoring(
 
 @router.post("/server-test")
 def server_test(
-    payload: DomainRequest,
+    payload: ServerTestRequest,
     db: Session = Depends(get_db),
     user: User = Depends(require_service("server_test")),
 ):
     with charged(db, user, cost_for("server_test"), service_key="server_test", reason="Email server test"):
-        return _ok_or_400(check_email_auth(payload.domain), "Invalid domain")
+        return _ok_or_400(check_email_auth(payload.domain, payload.dkim_selector), "Invalid domain")
 
 
 @router.post("/dmarc")

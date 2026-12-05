@@ -52,6 +52,7 @@ def compute_score(
     smtp_testable: bool | None = None,
     possible_typo: bool = False,
     strict: bool | None = None,
+    smtp_kind: str | None = None,
 ) -> ScoreResult:
     reasons: list[str] = []
     if strict is None:
@@ -114,7 +115,12 @@ def compute_score(
 
     if confident_reject:
         score -= 45
-        reasons.append("SMTP confidently indicated mailbox unknown (-45)")
+        reasons.append(
+            {
+                "mailbox_full": "Mail server says the mailbox is full and cannot receive mail (-45)",
+                "mailbox_disabled": "Mail server says the mailbox is disabled (-45)",
+            }.get(smtp_kind or "", "Mail server says this mailbox does not exist (-45)")
+        )
     elif smtp_status == "rejected":
         score -= 25
         reasons.append("SMTP rejection was ambiguous; mailbox existence could not be confirmed (-25)")

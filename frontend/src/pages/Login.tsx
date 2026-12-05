@@ -1,5 +1,6 @@
 import { FormEvent, useState } from "react";
 import { AuthShell } from "../components/AuthShell";
+import { GoogleSignInButton } from "../components/GoogleSignInButton";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 
@@ -20,14 +21,17 @@ export function Login() {
     return <Navigate to={dest} replace />;
   }
 
+  function goAfterSignIn(signedIn: { role: string }) {
+    const dest = from || (signedIn.role === "admin" ? "/admin" : "/");
+    navigate(dest, { replace: true });
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setSubmitting(true);
     setError(null);
     try {
-      const signedIn = await login(email.trim(), password);
-      const dest = from || (signedIn.role === "admin" ? "/admin" : "/");
-      navigate(dest, { replace: true });
+      goAfterSignIn(await login(email.trim(), password));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");
     } finally {
@@ -37,6 +41,7 @@ export function Login() {
 
   return (
     <AuthShell title="Sign in" subtitle="Welcome back. Sign in to your workspace.">
+        <GoogleSignInButton mode="signin" onSuccess={goAfterSignIn} onError={setError} />
         <form className="space-y-4" onSubmit={onSubmit}>
           <label className="block space-y-1.5">
             <span className="field-label">
@@ -52,8 +57,14 @@ export function Login() {
             />
           </label>
           <label className="block space-y-1.5">
-            <span className="field-label">
-              Password
+            <span className="flex items-center justify-between">
+              <span className="field-label">Password</span>
+              <Link
+                className="text-xs font-semibold text-[var(--accent-dark)] hover:underline"
+                to="/forgot-password"
+              >
+                Forgot password?
+              </Link>
             </span>
             <input
               className="input"

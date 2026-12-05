@@ -50,6 +50,37 @@ class LoginRequest(BaseModel):
     password: str = Field(..., min_length=1, max_length=128)
 
 
+class GoogleAuthRequest(BaseModel):
+    # ID token (JWT) returned by Google Identity Services
+    credential: str = Field(..., min_length=20, max_length=4096)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetTokenRequest(BaseModel):
+    token: str = Field(..., min_length=20, max_length=200)
+
+
+class ResetPasswordRequest(ResetTokenRequest):
+    password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("password")
+    @classmethod
+    def _password(cls, v: str) -> str:
+        return validate_password(v)
+
+
+class MessageResponse(BaseModel):
+    message: str
+
+
+class AuthConfigResponse(BaseModel):
+    google_client_id: str | None = None
+    password_reset_enabled: bool = True
+
+
 class UserPublic(BaseModel):
     id: int
     email: str
@@ -59,8 +90,12 @@ class UserPublic(BaseModel):
     plan: PlanLiteral = "free"
     plan_period_start: datetime | None = None
     is_active: bool
+    email_verified: bool = True
     created_at: datetime
     service_grants: dict[str, bool] | None = None
+    # False for Google-only accounts (they can add one via "Forgot password")
+    has_password: bool = True
+    google_linked: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -70,6 +105,8 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     user: UserPublic
     session_id: str | None = None
+    # Shown once to the user (e.g. "account linked to Google")
+    notice: str | None = None
 
 
 class AdminCreateUserRequest(BaseModel):
@@ -106,6 +143,8 @@ class AdminUpdateUserRequest(BaseModel):
     role: RoleLiteral | None = None
     is_active: bool | None = None
     password: str | None = Field(None, min_length=8, max_length=128)
+    # Admin override, e.g. a customer whose verification email is blocked
+    email_verified: bool | None = None
 
     @field_validator("username")
     @classmethod

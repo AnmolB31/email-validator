@@ -3,8 +3,10 @@ import { FinderResponse, runEmailFinder } from "../../api/services";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { ServiceShell } from "../../components/ServiceShell";
 import { StatusBadge } from "../../components/StatusBadge";
+import { useCredits } from "../../credits/CreditsContext";
 
 export function EmailFinder() {
+  const { refresh } = useCredits();
   const [first, setFirst] = useState("");
   const [last, setLast] = useState("");
   const [domain, setDomain] = useState("");
@@ -30,13 +32,14 @@ export function EmailFinder() {
       setError(err instanceof Error ? err.message : "Finder failed");
     } finally {
       setLoading(false);
+      void refresh();
     }
   }
 
   return (
     <ServiceShell
       title="Email Finder"
-      subtitle="Generate common professional email patterns and score each candidate with the local validation engine."
+      subtitle="Generates the most common company email patterns and checks each one with the mail server. Confirmed addresses are listed first."
     >
       <form onSubmit={onSubmit} className="card grid gap-4 p-5 sm:grid-cols-3 sm:p-6">
         <div>
@@ -64,6 +67,12 @@ export function EmailFinder() {
         <div className="card overflow-hidden">
           <div className="border-b border-line px-5 py-4">
             <p className="font-semibold text-ink">Candidates for @{result.domain}</p>
+            {result.best_guess ? (
+              <p className="mt-2 text-sm text-ink">
+                {result.confirmed_count ? "Confirmed: " : "Best guess: "}
+                <span className="font-semibold">{result.best_guess}</span>
+              </p>
+            ) : null}
             <p className="mt-1 text-sm text-ink-mute">{result.note}</p>
           </div>
           <div className="overflow-x-auto">
@@ -73,6 +82,7 @@ export function EmailFinder() {
                   <th className="px-5 py-3">Email</th>
                   <th className="px-5 py-3">Pattern</th>
                   <th className="px-5 py-3">Status</th>
+                  <th className="px-5 py-3">Mail server</th>
                   <th className="px-5 py-3">Score</th>
                 </tr>
               </thead>
@@ -82,6 +92,15 @@ export function EmailFinder() {
                     <td className="px-5 py-3 font-medium text-ink">{c.email}</td>
                     <td className="px-5 py-3 text-ink-mute">{c.pattern}</td>
                     <td className="px-5 py-3"><StatusBadge status={c.status} /></td>
+                    <td className="px-5 py-3 text-ink-soft">
+                      {c.confirmed ? (
+                        <span className="font-semibold text-ok">Confirmed</span>
+                      ) : c.smtp_status === "rejected" ? (
+                        <span className="text-bad">Rejected</span>
+                      ) : (
+                        <span className="text-ink-mute">Not confirmed</span>
+                      )}
+                    </td>
                     <td className="px-5 py-3">{c.score}</td>
                   </tr>
                 ))}

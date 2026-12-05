@@ -8,6 +8,15 @@ import { CurrencyProvider } from "./currency/CurrencyContext";
 import { ThemeProvider } from "./theme/ThemeProvider";
 import "./index.css";
 
+// Google sign-in only works on origins registered in Google Cloud Console,
+// and http://127.0.0.1:5173 is a different origin from http://localhost:5173.
+// In development, always use localhost so "Continue with Google" works.
+if (import.meta.env.DEV && window.location.hostname === "127.0.0.1") {
+  const url = new URL(window.location.href);
+  url.hostname = "localhost";
+  window.location.replace(url.toString());
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ThemeProvider>

@@ -14,6 +14,26 @@ from app.services.dns_check import DnsResult
 from .fake_smtp import FakeSmtpServer, free_port
 
 
+def _loopback_alias_available(address: str) -> bool:
+    """Linux routes all of 127.0.0.0/8; macOS only 127.0.0.1 unless aliased."""
+    import socket
+
+    sock = socket.socket()
+    try:
+        sock.bind((address, 0))
+        return True
+    except OSError:
+        return False
+    finally:
+        sock.close()
+
+
+needs_loopback_aliases = pytest.mark.skipif(
+    not (_loopback_alias_available("127.0.0.2") and _loopback_alias_available("127.0.0.3")),
+    reason="needs 127.0.0.2/127.0.0.3 (macOS: sudo ifconfig lo0 alias 127.0.0.2 up; same for .3)",
+)
+
+
 def _dns_map(mapping: dict[str, str | None]):
     """domain -> MX host ('127.0.0.1'), None for NXDOMAIN, '' for no MX."""
 
@@ -132,6 +152,7 @@ def test_engine_reuses_one_session_per_domain_chunk(smtp_env, monkeypatch):
     assert len(valid) == 100 and len(invalid) == 100
 
 
+@needs_loopback_aliases
 def test_blackholed_mx_costs_one_timeout_not_one_per_address(smtp_env, monkeypatch):
     # 40 domains share one MX host that never answers on port 25
     mapping = {f"d{i}-vm.com": "127.0.0.2" for i in range(40)}
@@ -151,6 +172,7 @@ def test_blackholed_mx_costs_one_timeout_not_one_per_address(smtp_env, monkeypat
     assert all(r.status == "valid" and r.confidence == "medium" for r in results.values())
 
 
+@needs_loopback_aliases
 def test_circuit_breaker_stops_probing_when_port_25_blocked(smtp_env, monkeypatch):
     """Every domain has its own MX host and all of them silently drop port 25."""
     import smtplib

@@ -1,5 +1,7 @@
 import { FormEvent, useState } from "react";
 import { AuthShell } from "../components/AuthShell";
+import { GoogleSignInButton } from "../components/GoogleSignInButton";
+import { PasswordRules } from "../components/PasswordRules";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 
@@ -32,6 +34,11 @@ export function Register() {
 
   return (
     <AuthShell title="Create your account" subtitle="Start verifying emails in a minute.">
+        <GoogleSignInButton
+          mode="signup"
+          onSuccess={() => navigate("/", { replace: true })}
+          onError={setError}
+        />
         <form className="space-y-4" onSubmit={onSubmit}>
           <label className="block space-y-1.5">
             <span className="field-label">
@@ -93,9 +100,7 @@ export function Register() {
               maxLength={128}
               autoComplete="new-password"
             />
-            <span className="block text-[11px] text-[var(--ink-mute)]">
-              At least 8 characters with uppercase, lowercase, a number, and a special character.
-            </span>
+            <PasswordRules password={password} />
           </label>
 
           {error ? <p className="alert alert-error">{error}</p> : null}

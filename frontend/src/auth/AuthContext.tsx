@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   fetchMe,
+  googleSignIn,
   login as apiLogin,
   logoutServer,
   register as apiRegister,
@@ -21,6 +22,7 @@ type AuthContextValue = {
   loading: boolean;
   isAdmin: boolean;
   login: (email: string, password: string) => Promise<AuthUser>;
+  loginWithGoogle: (credential: string) => Promise<AuthUser>;
   register: (
     email: string,
     username: string,
@@ -30,6 +32,9 @@ type AuthContextValue = {
   logout: () => void;
   refresh: () => Promise<void>;
 };
+
+/** sessionStorage key for a one-time message shown after sign-in */
+export const NOTICE_KEY = "vali_mail_notice";
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -65,6 +70,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return data.user;
   }, []);
 
+  const loginWithGoogle = useCallback(async (credential: string) => {
+    const data = await googleSignIn(credential);
+    if (data.notice) window.sessionStorage.setItem(NOTICE_KEY, data.notice);
+    setUser(data.user);
+    return data.user;
+  }, []);
+
   const register = useCallback(
     async (email: string, username: string, password: string, fullName: string) => {
       const data = await apiRegister(email, username, password, fullName);
@@ -87,11 +99,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       isAdmin: user?.role === "admin",
       login,
+      loginWithGoogle,
       register,
       logout,
       refresh,
     }),
-    [user, loading, login, register, logout, refresh]
+    [user, loading, login, loginWithGoogle, register, logout, refresh]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

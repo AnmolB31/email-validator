@@ -47,7 +47,7 @@ def probe_domain_catch_all(domain: str, mx_hosts: list[dict]) -> CatchAllResult:
             reason="Catch-all check skipped because SMTP checks are disabled",
         )
 
-    if skip_probe_for(domain):
+    if skip_probe_for(domain, mx_hosts):
         return CatchAllResult(
             value=None,
             reason="Catch-all check skipped for major mailbox providers (SMTP probing unreliable)",

@@ -161,6 +161,21 @@ export function AdminUserManageModal({ user, onClose, onUpdated, onDeleted }: Pr
     }
   }
 
+  async function markVerified() {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await updateUser(user.id, { email_verified: true });
+      setMessage("Email marked as verified — the customer can use services now");
+      await onUpdated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Update failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function confirmMatched(): boolean {
     const typed = deleteConfirm.trim().toLowerCase();
     if (!typed) return false;
@@ -430,6 +445,24 @@ export function AdminUserManageModal({ user, onClose, onUpdated, onDeleted }: Pr
                     Account active
                   </label>
                 </div>
+                {user.role === "user" ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--line)] px-3 py-2 text-sm">
+                    <span className="text-[var(--ink-soft)]">
+                      Email{" "}
+                      {user.email_verified === false ? (
+                        <strong className="text-[var(--warn)]">not verified</strong>
+                      ) : (
+                        <strong className="text-[var(--ok)]">verified</strong>
+                      )}
+                      {user.google_linked ? " · signs in with Google" : ""}
+                    </span>
+                    {user.email_verified === false ? (
+                      <button type="button" className="btn-secondary" onClick={markVerified} disabled={busy || deleting}>
+                        Mark as verified
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
                 <div className="flex flex-wrap gap-2">
                   <button type="submit" className="btn-primary" disabled={busy || deleting}>
                     {busy ? "Saving…" : "Save access"}

@@ -247,6 +247,60 @@ def test_cancel_pending_job_refunds(client, monkeypatch):
         db.close()
 
 
+def test_worker_does_not_run_job_cancelled_while_queued(client, monkeypatch):
+    """Cancel + queued worker must not both refund, and the job must not run."""
+    from app.models import BulkJob, Verification
+
+    headers = _user(client, "race@example.com", credits=100)
+    monkeypatch.setattr(bulk, "submit_job", lambda job_id: None)
+    res = client.post(
+        "/api/v1/bulk",
+        headers=headers,
+        files={"file": ("a.csv", b"email\na@acme-corp.com\nb@acme-corp.com\n", "text/csv")},
+    )
+    job_id = res.json()["job_id"]
+    assert client.post(f"/api/v1/bulk/{job_id}/cancel", headers=headers).status_code == 200
+    db = database.SessionLocal()
+    try:
+        uid = db.query(User).filter(User.email == "race@example.com").one().id
+        after_cancel = get_balance(db, uid)
+    finally:
+        db.close()
+
+    # The queued worker now picks the job up
+    bulk._process_bulk_job(job_id)
+
+    db = database.SessionLocal()
+    try:
+        job = db.query(BulkJob).filter(BulkJob.id == job_id).one()
+        assert job.status == "cancelled"
+        assert job.processed == 0
+        assert db.query(Verification).filter(Verification.bulk_job_id == job_id).count() == 0
+        assert get_balance(db, uid) == after_cancel  # no second refund
+    finally:
+        db.close()
+    # Cancelling twice is refused, not refunded again
+    assert client.post(f"/api/v1/bulk/{job_id}/cancel", headers=headers).status_code == 400
+
+
+def test_stats_aggregates_counts_and_daily_activity(client):
+    from datetime import datetime, timezone
+
+    headers = _user(client, "stats@example.com", credits=100)
+    for bad in ("not-an-email", "also-bad", "still bad"):
+        assert client.post("/api/v1/verify", headers=headers, json={"email": bad}).status_code == 200
+    stats = client.get("/api/v1/stats", headers=headers).json()
+    assert stats["total_verified"] == 3
+    assert stats["invalid_count"] == 3
+    assert stats["invalid_percent"] == 100.0
+    assert len(stats["activity"]) == 14
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    assert stats["activity"][-1]["date"] == today
+    assert stats["activity"][-1]["invalid"] == 3
+    assert stats["activity"][-1]["total"] == 3
+    assert sum(d["total"] for d in stats["activity"]) == 3
+
+
 def test_rejects_unsupported_file_type(client):
     headers = _user(client, "badtype@example.com")
     res = client.post(

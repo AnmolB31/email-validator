@@ -1,4 +1,13 @@
+"""Domain + MX lookup used by every validation.
+
+An address is only deliverable if its domain names at least one mail host
+that resolves to a *public* IP address. Besides NXDOMAIN and missing MX, this
+catches null MX (RFC 7505), MX hosts that do not exist, and parked domains
+whose MX points at localhost / private addresses.
+"""
+
 from collections import OrderedDict
+import ipaddress
 import time
 from dataclasses import dataclass, field
 from threading import Lock
@@ -6,7 +15,7 @@ from threading import Lock
 import dns.exception
 import dns.resolver
 
-from app.config import get_settings
+from app.services.dns_resolver import make_resolver
 
 _DNS_CACHE_TTL_SECONDS = 60
 _DNS_CACHE_MAX_ENTRIES = 8192
@@ -70,30 +79,81 @@ def _copy_dns_result(result: DnsResult) -> DnsResult:
 
 
 def _cacheable_dns_result(result: DnsResult) -> bool:
+    """Cache definitive answers only; never cache a transient failure."""
     reasons = " ".join((result.domain_reason or "", result.mx_reason or "")).lower()
-    if any(marker in reasons for marker in _DNS_CACHE_TRANSIENT_MARKERS):
-        return False
-    return result.mx_ok or "nxdomain" in reasons or (
-        result.domain_ok
-        and not result.mx_ok
-        and "no mx" in reasons
+    return not any(marker in reasons for marker in _DNS_CACHE_TRANSIENT_MARKERS)
+
+
+def _host_verdict(host: str, resolver: dns.resolver.Resolver) -> str:
+    """ok = resolves to a public IP · bad = does not resolve / only non-public IPs
+    · unknown = lookup failed (do not penalise transient errors)."""
+    try:
+        literal = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        literal = None
+    if literal is not None:
+        return "ok" if literal.is_global else "bad"
+
+    errors = 0
+    seen_any = False
+    for rtype in ("A", "AAAA"):
+        try:
+            answers = resolver.resolve(host, rtype)
+        except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+            continue
+        except Exception:  # noqa: BLE001 - timeout / SERVFAIL
+            errors += 1
+            continue
+        for rdata in answers:
+            seen_any = True
+            try:
+                if ipaddress.ip_address(str(rdata)).is_global:
+                    return "ok"
+            except ValueError:
+                continue
+    if errors and not seen_any:
+        return "unknown"
+    return "bad"
+
+
+def _check_mx_hosts(domain: str, hosts: list[dict], resolver: dns.resolver.Resolver) -> DnsResult:
+    """Stop at the first usable host (usually the first one), max 3 hosts."""
+    verdicts = []
+    for host in hosts[:3]:
+        verdict = _host_verdict(host["host"], resolver)
+        if verdict == "ok":
+            return DnsResult(domain_ok=True, mx_ok=True, hosts=hosts)
+        verdicts.append(verdict)
+    if "unknown" in verdicts:
+        # Could not confirm either way; let SMTP / scoring treat it as reachable.
+        return DnsResult(domain_ok=True, mx_ok=True, hosts=hosts)
+    return DnsResult(
+        domain_ok=True,
+        mx_ok=False,
+        hosts=[],
+        domain_reason=None,
+        mx_reason=(
+            "No usable mail server: MX host(s) "
+            + ", ".join(h["host"] for h in hosts[:3])
+            + " do not resolve to a public IP address"
+        ),
     )
 
 
 def _lookup_dns_mx(domain: str) -> DnsResult:
-    settings = get_settings()
-    resolver = dns.resolver.Resolver()
-    resolver.lifetime = settings.dns_timeout_seconds
-    resolver.timeout = settings.dns_timeout_seconds
+    resolver = make_resolver()
 
     try:
         # Confirm domain resolves somehow (A/AAAA or MX). Prefer MX lookup path.
         answers = resolver.resolve(domain, "MX")
         hosts: list[dict] = []
+        null_mx = False
         for rdata in answers:
             host = str(rdata.exchange).rstrip(".").lower()
             if host:
                 hosts.append({"host": host, "preference": int(rdata.preference)})
+            else:
+                null_mx = True
         hosts.sort(key=lambda item: item["preference"])
         if not hosts:
             return DnsResult(
@@ -101,15 +161,13 @@ def _lookup_dns_mx(domain: str) -> DnsResult:
                 mx_ok=False,
                 hosts=[],
                 domain_reason=None,
-                mx_reason="No usable MX hosts found",
+                mx_reason=(
+                    "Domain publishes a null MX (RFC 7505): it accepts no email"
+                    if null_mx
+                    else "No usable MX hosts found"
+                ),
             )
-        return DnsResult(
-            domain_ok=True,
-            mx_ok=True,
-            hosts=hosts,
-            domain_reason=None,
-            mx_reason=None,
-        )
+        return _check_mx_hosts(domain, hosts, resolver)
     except dns.resolver.NXDOMAIN:
         return DnsResult(
             domain_ok=False,
@@ -147,12 +205,22 @@ def _lookup_dns_mx(domain: str) -> DnsResult:
         )
 
 
+def _any_public(answers) -> bool:
+    for rdata in answers:
+        try:
+            if ipaddress.ip_address(str(rdata)).is_global:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def _fallback_a_record(domain: str, resolver: dns.resolver.Resolver) -> DnsResult:
     transient_reason = None
     try:
         a_answers = resolver.resolve(domain, "A")
         hosts = [{"host": domain, "preference": 0}]
-        if a_answers:
+        if a_answers and _any_public(a_answers):
             return DnsResult(
                 domain_ok=True,
                 mx_ok=True,
@@ -179,7 +247,7 @@ def _fallback_a_record(domain: str, resolver: dns.resolver.Resolver) -> DnsResul
 
     try:
         aaaa_answers = resolver.resolve(domain, "AAAA")
-        if aaaa_answers:
+        if aaaa_answers and _any_public(aaaa_answers):
             return DnsResult(
                 domain_ok=True,
                 mx_ok=True,
