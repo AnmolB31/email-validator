@@ -108,6 +108,21 @@ Schema notes: emails and usernames are stored lower-case so lookups use their un
 history-style tables use `(user_id, created_at)` composite indexes; SQLite enforces foreign keys
 (`PRAGMA foreign_keys=ON`). Migration `20261205_0006` applies all of this on PostgreSQL.
 
+### Secrets and git
+
+Real settings live only in `.env` files, which git ignores (`backend/.env`, `frontend/.env`,
+`deploy/hostinger/.env`). Commit only the `*.env.example` templates, with placeholder values.
+Databases, dumps, backups, uploads, results, keys and credential JSON files are ignored too.
+
+After cloning, turn on the pre-commit check that blocks secrets even if someone force-adds them:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+In production the API refuses to start while `JWT_SECRET`, `DATA_ENCRYPTION_KEY` or
+`SEED_ADMIN_PASSWORD` still have their default values.
+
 ## URLs
 
 | Surface | URL |

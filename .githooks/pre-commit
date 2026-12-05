@@ -1,0 +1,47 @@
+#!/bin/sh
+# Blocks commits that contain secrets or private data.
+# Enabled per clone with:  git config core.hooksPath .githooks
+# (Bypass only if you are certain:  git commit --no-verify)
+
+fail=0
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$staged" ] && exit 0
+
+# 1. Files that must never be committed
+for f in $staged; do
+  base=$(basename "$f")
+  case "$base" in
+    *.env.example) continue ;;
+  esac
+  case "$base" in
+    .env|.env.*|*.env|*.pem|*.key|*.p12|*.pfx|*.jks|*.keystore|id_rsa*|id_ed25519*|id_ecdsa*|\
+    *.db|*.db-wal|*.db-shm|*.db-journal|*.sqlite|*.sqlite3|*.dump|*.sql.gz|*.bak|\
+    client_secret*.json|*credentials*.json|*service-account*.json|.npmrc|.pypirc|.netrc)
+      echo "BLOCKED: $f looks like a secret or data file and must not be committed."
+      fail=1 ;;
+  esac
+done
+
+# 2. Secret-looking values inside staged changes (added lines only)
+patterns='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|GOCSPX-[0-9A-Za-z_-]{10,}|AIza[0-9A-Za-z_-]{35}|sk_live_[0-9A-Za-z]{10,}|ghp_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{20,}|xox[abpr]-[0-9A-Za-z-]{10,}'
+assign='^(MAIL_SMTP_PASSWORD|SMTP_PASSWORD|POSTGRES_PASSWORD|JWT_SECRET|DATA_ENCRYPTION_KEY|WEBHOOK_SIGNING_SECRET|ENGAGEMENT_WEBHOOK_SECRET|GOOGLE_CLIENT_SECRET)=.+'
+for f in $staged; do
+  added=$(git diff --cached -U0 -- "$f" | grep '^+' | grep -v '^+++' | cut -c2-)
+  [ -z "$added" ] && continue
+  if printf '%s\n' "$added" | grep -Eq -- "$patterns"; then
+    echo "BLOCKED: $f contains what looks like an API key or private key."
+    fail=1
+  fi
+  # Real values in env-style assignments (placeholders like change-me are fine)
+  if printf '%s\n' "$added" | grep -E -- "$assign" | grep -viqE '=(change-me|your-|example|placeholder|xxx|<|\$\{|\.\.\.)|=$|dev-secret-change-me|data-key-change-me'; then
+    echo "BLOCKED: $f assigns a real-looking secret (password / key). Put it in .env instead."
+    fail=1
+  fi
+done
+
+if [ "$fail" -ne 0 ]; then
+  echo ""
+  echo "Commit stopped to protect credentials. Unstage with: git restore --staged <file>"
+  exit 1
+fi
+exit 0

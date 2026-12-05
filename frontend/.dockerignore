@@ -1,4 +1,13 @@
+# Never copy secrets, local data or build output into the image
+.env
+.env.*
+*.env
+!.env.example
+*.pem
+*.key
+*.log
 node_modules
 dist
-.env
-.env.local
+*.tsbuildinfo
+.git
+.DS_Store

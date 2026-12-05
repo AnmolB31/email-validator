@@ -1,39 +1,132 @@
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
-venv/
+# =============================================================================
+# Vali-Mail .gitignore
+# Rule of thumb: secrets, user data and machine-specific files never go to git.
+# Real settings live in .env files (ignored); only the *.env.example templates
+# with placeholder values are committed.
+# =============================================================================
+
+# --- Secrets & environment files ---------------------------------------------
+# Every .env variant in any folder (.env, .env.local, .env.production, …)
 .env
+.env.*
+*.env
+# …except the templates, which must only contain placeholders
+!.env.example
+!**/.env.example
+!*.env.example
+
+# Keys, certificates and keystores
+*.pem
+*.key
+*.crt
+*.cer
+*.der
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.asc
+*.gpg
+id_rsa*
+id_ed25519*
+id_ecdsa*
+*.ppk
+
+# Cloud / OAuth credential files (Google service accounts, client secrets, …)
+client_secret*.json
+*credentials*.json
+*service-account*.json
+*serviceaccount*.json
+gcloud*.json
+.gcloud/
+.aws/
+.azure/
+secrets/
+secret/
+*.secret
+*.secrets
+.secrets*
+
+# Package-manager auth tokens
+.npmrc
+.yarnrc
+.yarnrc.yml
+.pypirc
+.netrc
+
+# Fly.io / Docker local overrides that can hold secrets
+.fly/
+docker-compose.override.yml
+docker-compose.*.local.yml
+
+# --- Databases, dumps & backups (contain user data) --------------------------
 *.db
 *.db-wal
 *.db-shm
 *.db-journal
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-htmlcov/
-.coverage
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sql
+*.sql.gz
+# …but schema scripts in the repo are code, not dumps
+!backend/scripts/sql/*.sql
+*.dump
+*.bak
+*.backup
+backups/
+deploy/hostinger/backups/
 
-# Backend runtime
+# --- Runtime data (uploaded lists and result files are personal data) --------
 backend/uploads/*
 !backend/uploads/.gitkeep
 backend/results/*
 !backend/results/.gitkeep
-backend/email_validator.db
-backend/test_email_validator.db
+backend/data/
 
-# Node / frontend
-frontend/node_modules/
+# --- Python -------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+.venv/
+venv/
+env/
+.python-version
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+
+# --- Node / frontend ----------------------------------------------------------
+node_modules/
 frontend/dist/
-frontend/.env
-frontend/.env.local
+frontend/dist-ssr/
+*.tsbuildinfo
+.vite/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
 
-# IDE / OS
+# --- Logs ---------------------------------------------------------------------
+*.log
+logs/
+
+# --- Editors, OS & local tool settings ---------------------------------------
 .idea/
 .vscode/
 *.swp
+*.swo
+*~
 .DS_Store
 Thumbs.db
-*.log
-backend/test_*.db
+desktop.ini
+# Personal Claude Code settings (shared .claude/settings.json is fine to commit)
+.claude/settings.local.json
