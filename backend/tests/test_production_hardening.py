@@ -81,3 +81,28 @@ def test_rate_limit_uses_proxy_ip_when_trusted(monkeypatch):
         assert 429 not in codes
     finally:
         get_settings.cache_clear()
+
+
+def test_brevo_api_transport(monkeypatch):
+    from app.config import get_settings
+    from app.services import mailer
+
+    s = get_settings()
+    monkeypatch.setattr(s, "brevo_api_key", "xkeysib-test")
+    monkeypatch.setattr(s, "mail_smtp_host", "")
+    monkeypatch.setattr(s, "mail_from", "Vali-Mail <sender@example.com>")
+    assert s.mail_enabled
+    calls = []
+
+    class Res:
+        def __init__(self, code):
+            self.status_code, self.text = code, "{}"
+
+    monkeypatch.setattr(mailer.httpx, "post", lambda url, **kw: calls.append((url, kw)) or Res(201))
+    assert mailer.send_email_now("to@example.com", "Hi", "text", "<p>html</p>") is True
+    url, kw = calls[0]
+    assert url == mailer.BREVO_URL and kw["headers"]["api-key"] == "xkeysib-test"
+    assert kw["json"]["sender"] == {"email": "sender@example.com", "name": "Vali-Mail"}
+    assert kw["json"]["to"] == [{"email": "to@example.com"}]
+    monkeypatch.setattr(mailer.httpx, "post", lambda url, **kw: Res(401))
+    assert mailer.send_email_now("to@example.com", "Hi", "text") is False

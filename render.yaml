@@ -1,0 +1,57 @@
+# Render Blueprint: the Vali-Mail API on Render's free plan.
+# Render → New → Blueprint → pick this repository. See DEPLOY_FREE.md.
+#
+# Values marked `sync: false` are asked for in the Render dashboard and are
+# never stored in git. `generateValue` creates a random secret once.
+services:
+  - type: web
+    name: vali-mail-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: production
+      # Schema is managed by Alembic (scripts/start.sh runs `alembic upgrade head`)
+      - key: AUTO_CREATE_SCHEMA
+        value: "false"
+      # Free hosts block outbound port 25, so the mailbox (SMTP) probe cannot run;
+      # validation uses syntax, DNS/MX, disposable and role checks instead.
+      - key: SMTP_CHECK_ENABLED
+        value: "false"
+      # Render sits in front of the app as a reverse proxy
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
+      - key: REQUIRE_EMAIL_VERIFICATION
+        value: "true"
+
+      # --- Generated once by Render (keep them: changing DATA_ENCRYPTION_KEY
+      #     makes stored results unreadable) ---
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATA_ENCRYPTION_KEY
+        generateValue: true
+      - key: ENGAGEMENT_WEBHOOK_SECRET
+        generateValue: true
+      - key: WEBHOOK_SIGNING_SECRET
+        generateValue: true
+
+      # --- You type these in the dashboard ---
+      - key: DATABASE_URL # Neon connection string
+        sync: false
+      - key: FRONTEND_ORIGIN # e.g. https://vali-mail.netlify.app (no trailing slash)
+        sync: false
+      - key: SEED_ADMIN_EMAIL
+        sync: false
+      - key: SEED_ADMIN_PASSWORD
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: MAIL_FROM # e.g. Vali-Mail <your-verified-sender@gmail.com>
+        sync: false

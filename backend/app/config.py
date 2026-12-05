@@ -2,7 +2,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -28,6 +28,20 @@ class Settings(BaseSettings):
 
     # Local default: SQLite. For production, set PostgreSQL URL and AUTO_CREATE_SCHEMA=false.
     database_url: str = Field(default="sqlite:///./email_validator.db")
+
+    @field_validator("database_url")
+    @classmethod
+    def _psycopg3_driver(cls, v: str) -> str:
+        """Accept URLs as hosting providers give them (Neon, Supabase, Render, Heroku).
+
+        postgres:// and postgresql:// would make SQLAlchemy look for psycopg2;
+        this app ships psycopg 3.
+        """
+        v = (v or "").strip()
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v[len(prefix):]
+        return v
     # true for SQLite/dev (create_all). false for Postgres (use Alembic).
     auto_create_schema: bool = True
 
@@ -151,6 +165,9 @@ class Settings(BaseSettings):
     # starttls (port 587) | ssl (port 465) | none
     mail_smtp_security: str = "starttls"
     mail_from: str = "Vali-Mail <no-reply@vali-mail.app>"
+    # HTTPS email API instead of SMTP — for hosts that block SMTP ports
+    # (e.g. Render's free plan). Takes priority over MAIL_SMTP_* when set.
+    brevo_api_key: str = ""
 
     # Privacy / encryption
     # Dedicated key preferred; falls back to jwt_secret if empty
@@ -200,7 +217,7 @@ class Settings(BaseSettings):
 
     @property
     def mail_enabled(self) -> bool:
-        return bool(self.mail_smtp_host.strip())
+        return bool(self.mail_smtp_host.strip() or self.brevo_api_key.strip())
 
     def probe_major_providers(self) -> frozenset[str]:
         return frozenset(
@@ -235,7 +252,7 @@ def validate_production_settings(settings: "Settings") -> list[str]:
         )
     if not settings.mail_enabled:
         problems.append(
-            "WARNING: MAIL_SMTP_HOST is not set; password reset emails cannot be sent"
+            "WARNING: no mail provider is set (MAIL_SMTP_HOST or BREVO_API_KEY); password reset emails cannot be sent"
             + (
                 " and new email/password sign-ups can never verify their address "
                 "(set MAIL_SMTP_* or REQUIRE_EMAIL_VERIFICATION=false)"

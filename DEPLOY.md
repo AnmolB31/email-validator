@@ -1,3 +1,6 @@
+> **Free public deployment (Netlify + Render + Neon + Brevo): see [DEPLOY_FREE.md](DEPLOY_FREE.md).**
+> The Fly.io guide below is older; Fly.io no longer has a free plan for new accounts.
+
 # Deploy Vali-Mail (full stack, free) — FE + BE + SQLite
 
 Public share URL = **Netlify** frontend.  

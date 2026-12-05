@@ -1,4 +1,8 @@
-"""Outbound transactional email (password reset) over any SMTP relay."""
+"""Outbound transactional email (verification, password reset, notices).
+
+Two transports: any SMTP relay (MAIL_SMTP_*), or Brevo's HTTPS API
+(BREVO_API_KEY) for hosts that block outbound SMTP ports.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +11,9 @@ import smtplib
 import ssl
 import threading
 from email.message import EmailMessage
-from email.utils import make_msgid
+from email.utils import make_msgid, parseaddr
+
+import httpx
 
 from app.config import get_settings
 
@@ -27,12 +33,45 @@ def _build(to: str, subject: str, text: str, html: str | None) -> EmailMessage:
     return msg
 
 
+BREVO_URL = "https://api.brevo.com/v3/smtp/email"
+
+
+def _send_brevo(to: str, subject: str, text: str, html: str | None) -> bool:
+    settings = get_settings()
+    name, address = parseaddr(settings.mail_from)
+    payload = {
+        "sender": {"email": address, **({"name": name} if name else {})},
+        "to": [{"email": to}],
+        "subject": subject,
+        "textContent": text,
+        **({"htmlContent": html} if html else {}),
+    }
+    try:
+        res = httpx.post(
+            BREVO_URL,
+            json=payload,
+            headers={"api-key": settings.brevo_api_key.strip(), "accept": "application/json"},
+            timeout=20,
+        )
+    except httpx.HTTPError as exc:
+        logger.error("Sending email to %s via Brevo failed: %s: %s", to, type(exc).__name__, exc)
+        return False
+    if res.status_code >= 300:
+        logger.error(
+            "Sending email to %s via Brevo failed: HTTP %s %s", to, res.status_code, res.text[:300]
+        )
+        return False
+    return True
+
+
 def send_email_now(to: str, subject: str, text: str, html: str | None = None) -> bool:
     """Send synchronously. Returns False (and logs) on failure; never raises."""
     settings = get_settings()
     if not settings.mail_enabled:
-        logger.warning("MAIL_SMTP_HOST not set; email to %s not sent (%s)", to, subject)
+        logger.warning("No mail provider configured; email to %s not sent (%s)", to, subject)
         return False
+    if settings.brevo_api_key.strip():
+        return _send_brevo(to, subject, text, html)
     msg = _build(to, subject, text, html)
     security = settings.mail_smtp_security.strip().lower()
     context = ssl.create_default_context()
