@@ -13,6 +13,7 @@ from app.api import (
     bulk,
     credits,
     history,
+    profile,
     services,
     stats,
     verify,
@@ -116,6 +117,7 @@ app.include_router(stats.router)
 app.include_router(services.router)
 app.include_router(webhooks.router)
 app.include_router(account.router)
+app.include_router(profile.router)
 
 
 @app.exception_handler(RequestValidationError)

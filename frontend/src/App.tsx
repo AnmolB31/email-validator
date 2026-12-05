@@ -21,6 +21,7 @@ const AdminPlansPage = lazy(() => import("./pages/admin/AdminPlans").then((mod) 
 const AdminQueriesPage = lazy(() => import("./pages/admin/AdminQueries").then((mod) => ({ default: mod.AdminQueriesPage })));
 const AdminUsers = lazy(() => import("./pages/AdminUsers").then((mod) => ({ default: mod.AdminUsers })));
 const ApiDocs = lazy(() => import("./pages/ApiDocs").then((mod) => ({ default: mod.ApiDocs })));
+const AccountPage = lazy(() => import("./pages/Account").then((mod) => ({ default: mod.AccountPage })));
 const SettingsPage = lazy(() => import("./pages/Settings").then((mod) => ({ default: mod.SettingsPage })));
 const PricingPage = lazy(() => import("./pages/Pricing").then((mod) => ({ default: mod.PricingPage })));
 const CreditsPage = lazy(() => import("./pages/Credits").then((mod) => ({ default: mod.CreditsPage })));
@@ -62,6 +63,7 @@ export default function App() {
           <Route path="credits" element={<CreditsPage />} />
           <Route path="api-docs" element={<ApiDocs />} />
           <Route path="settings" element={<SettingsPage />} />
+          <Route path="account" element={<AccountPage />} />
 
           <Route element={<ServiceRoute service="verify" />}>
             <Route path="verify" element={<Verify />} />
@@ -107,6 +109,7 @@ export default function App() {
           <Route path="plans" element={<AdminPlansPage />} />
           <Route path="analytics" element={<AdminAnalyticsPage />} />
           <Route path="queries" element={<AdminQueriesPage />} />
+          <Route path="account" element={<AccountPage />} />
           <Route path="credits" element={<Navigate to="/admin/plans" replace />} />
           <Route path="sessions" element={<Navigate to="/admin" replace />} />
           <Route path="system" element={<Navigate to="/admin" replace />} />

@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -21,6 +20,7 @@ from app.schemas import (
     TokenResponse,
     UserPublic,
 )
+from app.services.account_events import record_event
 from app.services.account_validation import (
     assert_unique_email,
     assert_unique_username,
@@ -46,24 +46,10 @@ from app.services.security import (
     new_session_ids,
     verify_password,
 )
+from app.services.request_meta import client_meta as _client_meta
 from app.services.users_public import user_to_public
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
-
-
-def _client_meta(request: Request) -> tuple[str | None, str | None]:
-    # Forwarding headers are client-controlled unless a trusted proxy sets them.
-    # Same rule as the rate limiter: only read them with TRUST_PROXY_HEADERS=true,
-    # and then use the right-most hop (the address our own proxy saw).
-    ip: str | None = None
-    if get_settings().trust_proxy_headers:
-        real_ip = (request.headers.get("x-real-ip") or "").strip()
-        forwarded = request.headers.get("x-forwarded-for") or ""
-        ip = real_ip or (forwarded.split(",")[-1].strip() if forwarded else None)
-    if not ip and request.client:
-        ip = request.client.host
-    ua = (request.headers.get("user-agent") or "")[:255] or None
-    return (ip[:64] if ip else None), ua
 
 
 def _issue_session(db: Session, user: User, request: Request) -> TokenResponse:
@@ -73,6 +59,7 @@ def _issue_session(db: Session, user: User, request: Request) -> TokenResponse:
     expires = now + timedelta(minutes=settings.jwt_expire_minutes)
     ip, ua = _client_meta(request)
 
+    user.last_login_at = now
     session = AuthSession(
         id=session_id,
         user_id=user.id,
@@ -120,6 +107,8 @@ def register(
         is_active=True,
     )
     db.add(user)
+    db.flush()
+    record_event(db, user, "signup", detail="Email and password", request=request)
     db.commit()
     db.refresh(user)
     ensure_wallet_for_new_user(db, user, is_seed_admin=False)
@@ -217,7 +206,7 @@ def google_sign_in(
     notice: str | None = None
     user = db.query(User).filter(User.google_sub == identity.sub).first()
     if user is None:
-        user = db.query(User).filter(func.lower(User.email) == identity.email).first()
+        user = db.query(User).filter(User.email == identity.email.lower()).first()
         if user is not None:
             if user.google_sub and user.google_sub != identity.sub:
                 raise HTTPException(
@@ -231,6 +220,7 @@ def google_sign_in(
             had_password = not (user.password_hash or "").startswith("!")
             was_verified = user.email_verified_at is not None
             user.google_sub = identity.sub
+            record_event(db, user, "google_linked", request=request)
             mark_verified(db, user, commit=False)
             if had_password and not was_verified:
                 user.password_hash = GOOGLE_ONLY_PASSWORD_HASH
@@ -261,6 +251,8 @@ def google_sign_in(
             )
             db.add(user)
             try:
+                db.flush()
+                record_event(db, user, "signup", detail="Google", request=request)
                 db.commit()
             except IntegrityError:
                 # Two simultaneous first sign-ins: the other request created it
@@ -314,9 +306,10 @@ def verify_reset_token(
 @router.post("/reset-password", response_model=MessageResponse)
 def reset_password_endpoint(
     payload: ResetPasswordRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> MessageResponse:
-    reset_password(db, payload.token, payload.password)
+    reset_password(db, payload.token, payload.password, request=request)
     return MessageResponse(message="Your password has been reset. Sign in with your new password.")
 
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { resendVerificationEmail } from "../api/auth";
 import { useAuth } from "../auth/AuthContext";
 
@@ -67,10 +68,14 @@ export function VerifyEmailGate() {
         </div>
         <p className="mt-6 text-xs text-[var(--ink-mute)]">
           Wrong address?{" "}
+          <Link to="/account" className="font-semibold text-[var(--accent-dark)] hover:underline">
+            Change it in account settings
+          </Link>
+          , or{" "}
           <button type="button" className="font-semibold text-[var(--accent-dark)] hover:underline" onClick={logout}>
-            Log out
-          </button>{" "}
-          and sign up again with the right one.
+            log out
+          </button>
+          .
         </p>
       </div>
     </div>

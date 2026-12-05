@@ -811,7 +811,7 @@ def admin_query_user(
     if user is None:
         user = db.query(User).filter(User.email == term).first()
     if user is None:
-        user = db.query(User).filter(func.lower(User.username) == term).first()
+        user = db.query(User).filter(User.username == term).first()
     if user is None:
         user = db.query(User).filter(User.email.ilike(f"%{term}%")).first()
     if user is None:

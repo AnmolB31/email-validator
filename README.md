@@ -90,6 +90,24 @@ New email/password sign-ups must click the emailed link before they can use any 
 
 Run `python -m alembic upgrade head` after pulling (adds `users.google_sub`, `users.email_verified_at`, `password_reset_tokens` and `email_verification_tokens`).
 
+### Account settings
+
+Every user (and admin) has **Account settings** in the account menu (`/account`, `/admin/account`):
+
+- **Profile**: change full name and username (unique, case-insensitive).
+- **Email**: a verified account needs its current password; a link goes to the *new* address and the
+  account keeps the old one until it is opened. The old address is told about the request, and
+  confirming signs out other devices. Accounts still verifying their sign-up address can fix a typo
+  directly (a new sign-up link is sent).
+- **Password**: needs the current password; signs out every other device. Google-only accounts can
+  set a first password here.
+- **Security activity**: per-user history (`account_events`: sign-up, verification, email / password /
+  username changes, Google linking) with time and IP. Values such as passwords are never stored.
+
+Schema notes: emails and usernames are stored lower-case so lookups use their unique indexes;
+history-style tables use `(user_id, created_at)` composite indexes; SQLite enforces foreign keys
+(`PRAGMA foreign_keys=ON`). Migration `20261205_0006` applies all of this on PostgreSQL.
+
 ## URLs
 
 | Surface | URL |

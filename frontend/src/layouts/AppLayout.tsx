@@ -19,6 +19,7 @@ const NAV = [
 ];
 
 const ACCOUNT_LINKS = [
+  { to: "/account", label: "Account settings" },
   { to: "/settings", label: "API keys & lists" },
   { to: "/credits", label: "Credits & billing" },
   { to: "/history", label: "History" },
@@ -36,10 +37,12 @@ function navClass(isActive: boolean) {
 export function AppLayout() {
   const { user, logout } = useAuth();
   // New email/password accounts must confirm their address before using services
-  const needsVerification = user?.role === "user" && user.email_verified === false;
+  const location = useLocation();
+  // Account settings stay reachable so a mistyped sign-up address can be corrected
+  const needsVerification =
+    user?.role === "user" && user.email_verified === false && !location.pathname.startsWith("/account");
   const { balance, outOfCredits, hasService } = useCredits();
   const navigate = useNavigate();
-  const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const navItems = NAV.filter((item) => !item.service || hasService(item.service));
 

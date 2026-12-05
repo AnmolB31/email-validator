@@ -44,11 +44,11 @@ class User(Base):
         ),
         Index("ix_users_role", "role"),
         Index("ix_users_plan", "plan"),
-        Index("ix_users_username", "username"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
+    # Always stored lower-case (normalize_email), so equality lookups use uq_users_email
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
     username: Mapped[str] = mapped_column(String(30), nullable=False, default="")
     full_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -65,11 +65,16 @@ class User(Base):
     google_sub: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # Null = the user has not proven they own this email address yet
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=_utcnow,
         server_default=func.now(),
         nullable=False,
+    )
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=True
     )
 
     sessions: Mapped[list[AuthSession]] = relationship(
@@ -98,6 +103,21 @@ class User(Base):
         back_populates="user",
         passive_deletes=True,
     )
+    api_keys: Mapped[list[ApiKey]] = relationship(
+        "ApiKey", back_populates="user", passive_deletes=True
+    )
+    address_rules: Mapped[list[AddressRule]] = relationship(
+        "AddressRule", back_populates="user", passive_deletes=True
+    )
+    password_reset_tokens: Mapped[list[PasswordResetToken]] = relationship(
+        "PasswordResetToken", back_populates="user", passive_deletes=True
+    )
+    email_verification_tokens: Mapped[list[EmailVerificationToken]] = relationship(
+        "EmailVerificationToken", back_populates="user", passive_deletes=True
+    )
+    account_events: Mapped[list[AccountEvent]] = relationship(
+        "AccountEvent", back_populates="user", passive_deletes=True
+    )
 
 
 class EngagementEvent(Base):
@@ -113,7 +133,7 @@ class EngagementEvent(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    email_blind_index: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    email_blind_index: Mapped[str] = mapped_column(String(64), nullable=False)
     email_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
     event_type: Mapped[str] = mapped_column(String(32), nullable=False)
     source: Mapped[str] = mapped_column(String(64), nullable=False, default="webhook")
@@ -158,6 +178,7 @@ class CreditLedger(Base):
     __tablename__ = "credit_ledger"
     __table_args__ = (
         Index("ix_credit_ledger_user_created", "user_id", "created_at"),
+        Index("ix_credit_ledger_created_at", "created_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -165,7 +186,6 @@ class CreditLedger(Base):
         Integer,
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     delta: Mapped[int] = mapped_column(Integer, nullable=False)
     balance_after: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -221,7 +241,8 @@ class BulkJob(Base):
             name="ck_bulk_jobs_status",
         ),
         Index("ix_bulk_jobs_status_created", "status", "created_at"),
-        Index("ix_bulk_jobs_user_id", "user_id"),
+        # "my jobs, newest first"
+        Index("ix_bulk_jobs_user_created", "user_id", "created_at"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
@@ -237,7 +258,7 @@ class BulkJob(Base):
     invalid_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     risky_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     unknown_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending", index=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     result_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # Optional HTTPS URL notified (signed POST) when the job finishes
@@ -275,7 +296,8 @@ class Verification(Base):
         ),
         Index("ix_verifications_status_created", "status", "created_at"),
         Index("ix_verifications_created_at", "created_at"),
-        Index("ix_verifications_user_id", "user_id"),
+        # History / stats: "my verifications, newest first"
+        Index("ix_verifications_user_created", "user_id", "created_at"),
         Index("ix_verifications_email_blind_index", "email_blind_index"),
     )
 
@@ -289,7 +311,7 @@ class Verification(Base):
     original_email: Mapped[str] = mapped_column(Text, nullable=False)
     normalized_email: Mapped[str | None] = mapped_column(Text, nullable=True)
     email_blind_index: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
     score: Mapped[float] = mapped_column(Float, nullable=False, default=0)
     risk: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
     syntax_valid: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -375,6 +397,8 @@ class ApiKey(Base):
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    user: Mapped[User] = relationship("User", back_populates="api_keys")
+
 
 class AddressRule(Base):
     """Per-user allow / block list (an email address or a whole domain)."""
@@ -383,7 +407,7 @@ class AddressRule(Base):
     __table_args__ = (
         UniqueConstraint("user_id", "value", name="uq_address_rules_user_value"),
         CheckConstraint("kind IN ('allow', 'block')", name="ck_address_rules_kind"),
-        Index("ix_address_rules_user_id", "user_id"),
+        # uq_address_rules_user_value already indexes user_id (leading column)
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -396,12 +420,17 @@ class AddressRule(Base):
         DateTime(timezone=True), default=_utcnow, server_default=func.now(), nullable=False
     )
 
+    user: Mapped[User] = relationship("User", back_populates="address_rules")
+
 
 class PasswordResetToken(Base):
     """Single-use password reset link. Only a SHA-256 hash of the token is stored."""
 
     __tablename__ = "password_reset_tokens"
-    __table_args__ = (Index("ix_password_reset_tokens_user_id", "user_id"),)
+    __table_args__ = (
+        # Cooldown check: "latest link for this user"
+        Index("ix_password_reset_tokens_user_created", "user_id", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(
@@ -415,16 +444,34 @@ class PasswordResetToken(Base):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     requested_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
+    user: Mapped[User] = relationship("User", back_populates="password_reset_tokens")
+
+
+EMAIL_TOKEN_PURPOSES = ("signup", "email_change")
+
 
 class EmailVerificationToken(Base):
-    """Single-use email verification link. Only a SHA-256 hash is stored."""
+    """Single-use email verification link. Only a SHA-256 hash is stored.
+
+    purpose = "signup": confirms the address the account was created with.
+    purpose = "email_change": confirms a new address; the account's email only
+    changes when this link is opened, so a typo never locks anyone out.
+    """
 
     __tablename__ = "email_verification_tokens"
-    __table_args__ = (Index("ix_email_verification_tokens_user_id", "user_id"),)
+    __table_args__ = (
+        CheckConstraint(
+            "purpose IN ('signup', 'email_change')", name="ck_email_verification_tokens_purpose"
+        ),
+        Index("ix_email_verification_tokens_user_created", "user_id", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    purpose: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="signup", server_default="signup"
     )
     # The address the link was sent to: a link only verifies that address
     email: Mapped[str] = mapped_column(String(320), nullable=False)
@@ -434,3 +481,48 @@ class EmailVerificationToken(Base):
     )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    requested_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    user: Mapped[User] = relationship("User", back_populates="email_verification_tokens")
+
+
+ACCOUNT_EVENT_TYPES = (
+    "signup",
+    "email_verified",
+    "email_change_requested",
+    "email_changed",
+    "password_changed",
+    "password_set",
+    "password_reset",
+    "username_changed",
+    "profile_updated",
+    "google_linked",
+)
+
+
+class AccountEvent(Base):
+    """Per-user security history (what changed, when, from where). Values are never stored."""
+
+    __tablename__ = "account_events"
+    __table_args__ = (
+        CheckConstraint(
+            "event_type IN (" + ", ".join(f"'{t}'" for t in ACCOUNT_EVENT_TYPES) + ")",
+            name="ck_account_events_type",
+        ),
+        Index("ix_account_events_user_created", "user_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    event_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    # Short human-readable detail, e.g. "a***@gmail.com → b***@gmail.com"
+    detail: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, server_default=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship("User", back_populates="account_events")

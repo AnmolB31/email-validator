@@ -1,3 +1,4 @@
+import type { AuthUser } from "./auth";
 import { apiRequest } from "./http";
 
 export interface ApiKeyInfo {
@@ -43,3 +44,49 @@ export const addRule = (value: string, kind: "allow" | "block") =>
 
 export const deleteRule = (id: number) =>
   apiRequest<void>(`/api/v1/account/rules/${id}`, { method: "DELETE" });
+
+// --- Account settings (profile, email, password, security history) ----------
+
+
+export interface AccountEvent {
+  event_type: string;
+  detail: string | null;
+  ip_address: string | null;
+  created_at: string;
+}
+
+export interface AccountProfile {
+  user: AuthUser;
+  /** New address waiting for its confirmation link to be opened */
+  pending_email: string | null;
+  pending_email_expires_at: string | null;
+  password_changed_at: string | null;
+  last_login_at: string | null;
+  events: AccountEvent[];
+}
+
+export const getAccountProfile = () => apiRequest<AccountProfile>("/api/v1/account/profile");
+
+export const updateAccountProfile = (changes: { username?: string; full_name?: string }) =>
+  apiRequest<AccountProfile>("/api/v1/account/profile", {
+    method: "PATCH",
+    body: JSON.stringify(changes),
+  });
+
+export const changeAccountPassword = (current_password: string | null, new_password: string) =>
+  apiRequest<{ message: string }>("/api/v1/account/password", {
+    method: "POST",
+    body: JSON.stringify({ current_password, new_password }),
+  });
+
+export const requestEmailChange = (new_email: string, current_password: string | null) =>
+  apiRequest<AccountProfile>("/api/v1/account/email", {
+    method: "POST",
+    body: JSON.stringify({ new_email, current_password }),
+  });
+
+export const resendEmailChange = () =>
+  apiRequest<AccountProfile>("/api/v1/account/email/resend", { method: "POST" });
+
+export const cancelEmailChange = () =>
+  apiRequest<AccountProfile>("/api/v1/account/email/pending", { method: "DELETE" });

@@ -11,6 +11,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models import (
+    AccountEvent,
     EmailVerificationToken,
     PasswordResetToken,
     AddressRule,
@@ -194,6 +195,9 @@ def archive_and_delete_user(
         db.query(EmailVerificationToken).filter(
             EmailVerificationToken.user_id == user.id
         ).delete(synchronize_session=False)
+        db.query(AccountEvent).filter(AccountEvent.user_id == user.id).delete(
+            synchronize_session=False
+        )
         user_id = user.id
         db.delete(user)
         db.commit()

@@ -90,6 +90,7 @@ export function AdminLayout() {
                   name={user?.full_name}
                   email={user?.email}
                   role="Administrator"
+                  items={[{ to: "/admin/account", label: "Account settings" }]}
                   onLogout={onLogout}
                 />
               </div>

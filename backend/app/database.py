@@ -49,6 +49,8 @@ def create_db_engine(database_url: str | None = None) -> Engine:
                 cur.execute("PRAGMA journal_mode=WAL")
                 cur.execute("PRAGMA synchronous=NORMAL")
                 cur.execute("PRAGMA busy_timeout=30000")
+                # SQLite ignores FOREIGN KEY / ON DELETE CASCADE unless asked
+                cur.execute("PRAGMA foreign_keys=ON")
             finally:
                 cur.close()
 
@@ -91,6 +93,50 @@ def _ensure_column(conn, table: str, column: str, ddl_type: str) -> bool:
     return True
 
 
+# Indexes made redundant by a unique constraint or a composite index that
+# starts with the same column (each one costs a write on every insert).
+REDUNDANT_INDEXES = (
+    "ix_users_email",  # uq_users_email
+    "ix_users_username",  # uq_users_username
+    "ix_verifications_user_id",  # ix_verifications_user_created
+    "ix_verifications_status",  # ix_verifications_status_created
+    "ix_bulk_jobs_user_id",  # ix_bulk_jobs_user_created
+    "ix_bulk_jobs_status",  # ix_bulk_jobs_status_created
+    "ix_credit_ledger_user_id",  # ix_credit_ledger_user_created
+    "ix_engagement_events_email_blind_index",  # ix_engagement_events_blind_occurred
+    "ix_address_rules_user_id",  # uq_address_rules_user_value
+    "ix_password_reset_tokens_user_id",  # ix_password_reset_tokens_user_created
+    "ix_email_verification_tokens_user_id",  # ix_email_verification_tokens_user_created
+    # From the first PostgreSQL migration: these columns hold encrypted text
+    # (random per write) and are never searched — lookups use email_blind_index
+    "ix_verifications_original_email",
+    "ix_verifications_normalized_email",
+)
+
+# (name, table, columns) — composite indexes matching the app's queries
+COMPOSITE_INDEXES = (
+    ("ix_verifications_user_created", "verifications", "user_id, created_at"),
+    ("ix_bulk_jobs_user_created", "bulk_jobs", "user_id, created_at"),
+    ("ix_credit_ledger_created_at", "credit_ledger", "created_at"),
+    ("ix_password_reset_tokens_user_created", "password_reset_tokens", "user_id, created_at"),
+    (
+        "ix_email_verification_tokens_user_created",
+        "email_verification_tokens",
+        "user_id, created_at",
+    ),
+)
+
+
+def apply_index_layout(conn) -> None:
+    """Create the composite indexes, then drop the ones they make redundant."""
+    tables = set(inspect(conn).get_table_names())
+    for name, table, columns in COMPOSITE_INDEXES:
+        if table in tables:
+            conn.execute(text(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({columns})"))
+    for name in REDUNDANT_INDEXES:
+        conn.execute(text(f"DROP INDEX IF EXISTS {name}"))
+
+
 def ensure_schema_upgrades() -> None:
     """Add privacy/auth columns on existing DBs (create_all won't alter)."""
     with engine.begin() as conn:
@@ -103,6 +149,16 @@ def ensure_schema_upgrades() -> None:
         _ensure_column(conn, "users", "service_grants", "TEXT")
         _ensure_column(conn, "users", "username", "VARCHAR(30) DEFAULT ''")
         _ensure_column(conn, "users", "google_sub", "VARCHAR(255)")
+        _ensure_column(conn, "users", "password_changed_at", "TIMESTAMP")
+        _ensure_column(conn, "users", "last_login_at", "TIMESTAMP")
+        _ensure_column(conn, "users", "updated_at", "TIMESTAMP")
+        _ensure_column(
+            conn,
+            "email_verification_tokens",
+            "purpose",
+            "VARCHAR(16) NOT NULL DEFAULT 'signup'",
+        )
+        _ensure_column(conn, "email_verification_tokens", "requested_ip", "VARCHAR(64)")
         if _ensure_column(conn, "users", "email_verified_at", "TIMESTAMP"):
             # Accounts that existed before verification was introduced keep
             # working; only new sign-ups have to verify.
@@ -121,6 +177,7 @@ def ensure_schema_upgrades() -> None:
             )
         except Exception:  # noqa: BLE001 - created by create_all / Alembic already
             pass
+        apply_index_layout(conn)
         # Backfill null plans / usernames on existing rows
         try:
             conn.execute(text("UPDATE users SET plan = 'free' WHERE plan IS NULL OR plan = ''"))

@@ -16,11 +16,12 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from html import escape
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import AuthSession, PasswordResetToken, User
+from app.services.account_events import record_event
 from app.services.email_verification import mark_verified
 from app.services.mailer import send_email
 from app.services.security import hash_password
@@ -122,7 +123,9 @@ def check_reset_token(db: Session, token: str) -> None:
     _valid_token(db, token)
 
 
-def reset_password(db: Session, token: str, new_password: str) -> User:
+def reset_password(
+    db: Session, token: str, new_password: str, *, request: Request | None = None
+) -> User:
     row = _valid_token(db, token)
     user = db.query(User).filter(User.id == row.user_id).first()
     if user is None or not user.is_active:
@@ -130,6 +133,8 @@ def reset_password(db: Session, token: str, new_password: str) -> User:
 
     now = datetime.now(timezone.utc)
     user.password_hash = hash_password(new_password)
+    user.password_changed_at = now
+    record_event(db, user, "password_reset", request=request)
     db.query(PasswordResetToken).filter(
         PasswordResetToken.user_id == user.id, PasswordResetToken.used_at.is_(None)
     ).update({PasswordResetToken.used_at: now}, synchronize_session=False)

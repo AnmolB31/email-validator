@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 
 from fastapi import HTTPException
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models import User
@@ -85,7 +84,8 @@ def validate_password(password: str) -> str:
 
 
 def assert_unique_username(db: Session, username: str, *, exclude_user_id: int | None = None) -> None:
-    q = db.query(User).filter(func.lower(User.username) == username.lower())
+    # Usernames are stored lower-case, so this uses the uq_users_username index
+    q = db.query(User).filter(User.username == normalize_username(username))
     if exclude_user_id is not None:
         q = q.filter(User.id != exclude_user_id)
     if q.first():
@@ -93,7 +93,8 @@ def assert_unique_username(db: Session, username: str, *, exclude_user_id: int |
 
 
 def assert_unique_email(db: Session, email: str, *, exclude_user_id: int | None = None) -> None:
-    q = db.query(User).filter(func.lower(User.email) == email.lower())
+    # Emails are stored lower-case, so this uses the uq_users_email index
+    q = db.query(User).filter(User.email == normalize_email(email))
     if exclude_user_id is not None:
         q = q.filter(User.id != exclude_user_id)
     if q.first():
@@ -114,7 +115,7 @@ def generate_unique_username(db: Session, seed: str, *, fallback: str = "user") 
         base = (base + "user")[:24]
     candidate = base
     n = 1
-    while db.query(User.id).filter(func.lower(User.username) == candidate.lower()).first():
+    while db.query(User.id).filter(User.username == candidate.lower()).first():
         n += 1
         candidate = f"{base}{n}"[:30]
     return candidate

@@ -40,7 +40,10 @@ export function VerifyEmail() {
 
       {phase === "done" ? (
         <div className="space-y-4">
-          <p className="alert alert-success">Your email address is verified. Your account is active.</p>
+          <p className="alert alert-success">
+            Your email address is confirmed.{" "}
+            {user ? "Your account is active." : "Sign in with this address to continue."}
+          </p>
           <Link className="btn-primary w-full justify-center" to={user ? "/" : "/login"} replace>
             {user ? "Go to dashboard" : "Sign in"}
           </Link>

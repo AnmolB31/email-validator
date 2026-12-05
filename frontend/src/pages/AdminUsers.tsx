@@ -25,6 +25,11 @@ export function AdminUsers() {
   const [createError, setCreateError] = useState<string | null>(null);
 
   const [manageUser, setManageUser] = useState<AuthUser | null>(null);
+  const [verifiedFilter, setVerifiedFilter] = useState<"all" | "verified" | "unverified">("all");
+  const unverifiedCount = items.filter((u) => u.email_verified === false).length;
+  const visible = items.filter((u) =>
+    verifiedFilter === "all" ? true : verifiedFilter === "verified" ? u.email_verified !== false : u.email_verified === false
+  );
 
   async function load(options?: { clearMissingManage?: boolean }) {
     setLoading(true);
@@ -123,33 +128,67 @@ export function AdminUsers() {
       <section className="overflow-hidden card">
         <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] px-5 py-3.5">
           <h2 className="section-title">All users</h2>
-          <p className="text-xs tabular-nums text-[var(--ink-mute)]">
-            {loading ? "…" : `${items.length} account${items.length === 1 ? "" : "s"}`}
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex overflow-hidden rounded border border-[var(--line)] text-xs" role="group" aria-label="Filter by email verification">
+              {(
+                [
+                  ["all", "All"],
+                  ["verified", "Verified"],
+                  ["unverified", `Not verified${unverifiedCount ? ` (${unverifiedCount})` : ""}`],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={verifiedFilter === key}
+                  onClick={() => setVerifiedFilter(key)}
+                  className={[
+                    "px-2.5 py-1 font-medium",
+                    verifiedFilter === key
+                      ? "bg-[var(--accent-soft)] text-[var(--accent-dark)]"
+                      : "text-[var(--ink-mute)] hover:bg-[var(--bg-soft)]",
+                  ].join(" ")}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs tabular-nums text-[var(--ink-mute)]">
+              {loading
+                ? "…"
+                : `${items.length} account${items.length === 1 ? "" : "s"}${
+                    unverifiedCount ? ` · ${unverifiedCount} not verified` : ""
+                  }`}
+            </p>
+          </div>
         </div>
         {loading ? (
           <div className="p-8">
             <LoadingSpinner label="Loading users…" />
           </div>
-        ) : items.length === 0 ? (
-          <div className="px-5 py-10 text-sm text-[var(--ink-mute)]">No users yet.</div>
+        ) : visible.length === 0 ? (
+          <div className="px-5 py-10 text-sm text-[var(--ink-mute)]">
+            {items.length === 0 ? "No users yet." : "No users match this filter."}
+          </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] table-fixed text-left text-sm">
+            <table className="w-full min-w-[860px] table-fixed text-left text-sm">
               <colgroup>
-                <col className="w-[22%]" />
-                <col className="w-[16%]" />
-                <col className="w-[26%]" />
-                <col className="w-[10%]" />
-                <col className="w-[10%]" />
-                <col className="w-[10%]" />
-                <col className="w-[12%]" />
+                <col className="w-[18%]" />
+                <col className="w-[13%]" />
+                <col className="w-[23%]" />
+                <col className="w-[13%]" />
+                <col className="w-[8%]" />
+                <col className="w-[8%]" />
+                <col className="w-[8%]" />
+                <col className="w-[9%]" />
               </colgroup>
               <thead className="border-b border-[var(--line)] text-[10px] uppercase tracking-[0.12em] text-[var(--ink-mute)]">
                 <tr>
                   <th className="px-5 py-3 font-semibold">Name</th>
                   <th className="px-3 py-3 font-semibold">Username</th>
                   <th className="px-3 py-3 font-semibold">Email</th>
+                  <th className="px-3 py-3 font-semibold">Verification</th>
                   <th className="px-3 py-3 font-semibold">Plan</th>
                   <th className="px-3 py-3 font-semibold">Role</th>
                   <th className="px-3 py-3 font-semibold">Status</th>
@@ -157,7 +196,7 @@ export function AdminUsers() {
                 </tr>
               </thead>
               <tbody>
-                {items.map((u) => (
+                {visible.map((u) => (
                   <tr
                     key={u.id}
                     className="border-b border-[var(--line)] last:border-0 hover:bg-[var(--bg-soft)]"
@@ -166,7 +205,31 @@ export function AdminUsers() {
                     <td className="truncate px-3 py-3 text-[var(--ink-soft)]">
                       {u.username || "—"}
                     </td>
-                    <td className="truncate px-3 py-3 text-[var(--ink-soft)]">{u.email}</td>
+                    <td className="truncate px-3 py-3 text-[var(--ink-soft)]" title={u.email}>
+                      {u.email}
+                    </td>
+                    <td className="px-3 py-3">
+                      <span
+                        className={[
+                          "inline-flex items-center gap-1 whitespace-nowrap rounded px-2 py-0.5 text-xs font-semibold",
+                          u.email_verified === false
+                            ? "bg-[var(--bad-soft)] text-[var(--bad)]"
+                            : "bg-[var(--ok-soft)] text-[var(--ok)]",
+                        ].join(" ")}
+                        title={
+                          u.email_verified === false
+                            ? "Has not opened the verification link yet; services are blocked"
+                            : u.google_linked
+                              ? "Verified (Google sign-in)"
+                              : "Email address verified"
+                        }
+                      >
+                        {u.email_verified === false ? "✕ Not verified" : "✓ Verified"}
+                      </span>
+                      {u.google_linked ? (
+                        <span className="ml-1 text-[10px] uppercase tracking-wider text-[var(--ink-mute)]">Google</span>
+                      ) : null}
+                    </td>
                     <td className="truncate px-3 py-3 capitalize">{u.plan || "free"}</td>
                     <td className="truncate px-3 py-3 capitalize">{u.role}</td>
                     <td className="px-3 py-3">
