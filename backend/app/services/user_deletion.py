@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.models import (
     AccountEvent,
     EmailVerificationToken,
+    EnterpriseInquiry,
     PasswordResetToken,
     AddressRule,
     ApiKey,
@@ -195,6 +196,9 @@ def archive_and_delete_user(
         db.query(EmailVerificationToken).filter(
             EmailVerificationToken.user_id == user.id
         ).delete(synchronize_session=False)
+        db.query(EnterpriseInquiry).filter(EnterpriseInquiry.user_id == user.id).delete(
+            synchronize_session=False
+        )
         db.query(AccountEvent).filter(AccountEvent.user_id == user.id).delete(
             synchronize_session=False
         )

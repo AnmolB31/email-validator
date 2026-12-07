@@ -39,7 +39,7 @@ class User(Base):
         UniqueConstraint("google_sub", name="uq_users_google_sub"),
         CheckConstraint("role IN ('admin', 'user')", name="ck_users_role"),
         CheckConstraint(
-            "plan IN ('free', 'starter', 'growth', 'business')",
+            "plan IN ('free', 'starter', 'growth', 'business', 'scale')",
             name="ck_users_plan",
         ),
         Index("ix_users_role", "role"),
@@ -117,6 +117,9 @@ class User(Base):
     )
     account_events: Mapped[list[AccountEvent]] = relationship(
         "AccountEvent", back_populates="user", passive_deletes=True
+    )
+    enterprise_inquiries: Mapped[list[EnterpriseInquiry]] = relationship(
+        "EnterpriseInquiry", back_populates="user", passive_deletes=True
     )
 
 
@@ -526,3 +529,35 @@ class AccountEvent(Base):
     )
 
     user: Mapped[User] = relationship("User", back_populates="account_events")
+
+
+ENTERPRISE_VOLUMES = ("2.25M-5M", "5M-10M", "10M-25M", "25M+", "not_sure")
+
+
+class EnterpriseInquiry(Base):
+    """A "Contact team" request from the Enterprise section of the pricing page."""
+
+    __tablename__ = "enterprise_inquiries"
+    __table_args__ = (
+        CheckConstraint(
+            "monthly_volume IN (" + ", ".join(f"'{v}'" for v in ENTERPRISE_VOLUMES) + ")",
+            name="ck_enterprise_inquiries_volume",
+        ),
+        Index("ix_enterprise_inquiries_user_created", "user_id", "created_at"),
+        Index("ix_enterprise_inquiries_created", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    company: Mapped[str] = mapped_column(String(160), nullable=False)
+    monthly_volume: Mapped[str] = mapped_column(String(16), nullable=False)
+    message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, server_default=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship("User", back_populates="enterprise_inquiries")

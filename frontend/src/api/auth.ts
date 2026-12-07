@@ -1,7 +1,7 @@
 import { ApiError, apiRequest, setStoredToken } from "./http";
 
 export type UserRole = "admin" | "user";
-export type UserPlan = "free" | "starter" | "growth" | "business";
+export type UserPlan = "free" | "starter" | "growth" | "business" | "scale";
 
 export type AuthUser = {
   id: number;

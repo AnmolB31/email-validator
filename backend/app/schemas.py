@@ -15,7 +15,7 @@ StatusLiteral = Literal["valid", "invalid", "risky", "unknown"]
 RiskLiteral = Literal["low", "medium", "high", "unknown"]
 SmtpStatusLiteral = Literal["accepted", "rejected", "unknown", "blocked", "timeout", "skipped"]
 RoleLiteral = Literal["admin", "user"]
-PlanLiteral = Literal["free", "starter", "growth", "business"]
+PlanLiteral = Literal["free", "starter", "growth", "business", "scale"]
 
 
 class RegisterRequest(BaseModel):
@@ -204,7 +204,7 @@ class CreditPackInfo(BaseModel):
     name: str
     credits: int
     price_usd: float = 0
-    per_credit_usd: float = 0
+    price_per_1000_usd: float = 0
     blurb: str = ""
     popular: bool = False
 
@@ -214,9 +214,31 @@ class PlanInfo(BaseModel):
     name: str
     monthly_credits: int
     price_usd: float = 0
+    # Always 10 × price_usd
+    annual_price_usd: float = 0
+    # Cost per 1,000 checks; null for free plans
+    price_per_1000_usd: float | None = None
+    # Keys of PLAN_COMPARISON_ROWS this plan includes, and its support level
+    includes: list[str] = []
+    support: str = ""
     blurb: str = ""
     popular: bool = False
     features: list[str] = []
+
+
+class EnterpriseOffer(BaseModel):
+    name: str = "Enterprise"
+    min_monthly_credits: int
+    contact_email: str | None = None
+    blurb: str = ""
+    features: list[str] = []
+    includes: list[str] = []
+    support: str = ""
+
+
+class ComparisonRow(BaseModel):
+    key: str
+    label: str
 
 
 class ServiceCatalogItem(BaseModel):
@@ -234,6 +256,8 @@ class CreditsMeResponse(BaseModel):
     prices: dict[str, int]
     packs: list[CreditPackInfo]
     plans: list[PlanInfo]
+    enterprise: EnterpriseOffer | None = None
+    comparison_rows: list[ComparisonRow] = []
     service_grants: dict[str, bool]
     service_catalog: list[ServiceCatalogItem]
 
@@ -569,3 +593,52 @@ class HealthResponse(BaseModel):
     environment: str
     database: str = "unknown"
     database_ok: bool = True
+
+
+EnterpriseVolume = Literal["2.25M-5M", "5M-10M", "10M-25M", "25M+", "not_sure"]
+
+
+class EnterpriseInquiryCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    email: EmailStr
+    company: str = Field(..., min_length=1, max_length=160)
+    monthly_volume: EnterpriseVolume
+    message: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("name", "company")
+    @classmethod
+    def _strip_required(cls, v: str) -> str:
+        # Collapse whitespace: no line breaks can reach the notification email's subject
+        v = " ".join(v.split())
+        if not v:
+            raise ValueError("This field is required")
+        return v
+
+    @field_validator("message")
+    @classmethod
+    def _strip_message(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        return v or None
+
+
+class EnterpriseInquiryResponse(BaseModel):
+    id: int
+    message: str
+
+
+class EnterpriseInquiryItem(BaseModel):
+    model_config = {"from_attributes": True}
+
+    id: int
+    user_id: int
+    name: str
+    email: str
+    company: str
+    monthly_volume: EnterpriseVolume
+    message: str | None = None
+    created_at: datetime
+
+
+class EnterpriseInquiryListResponse(BaseModel):
+    items: list[EnterpriseInquiryItem]
+    total: int

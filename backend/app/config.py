@@ -178,16 +178,15 @@ class Settings(BaseSettings):
     # Credits
     welcome_credits: int = 50
     seed_admin_credits: int = 10_000
-    # PAYG top-up packs (admin-granted until Stripe)
-    credit_pack_100: int = 100
-    credit_pack_500: int = 500
-    credit_pack_2000: int = 2000
-    credit_pack_10000: int = 10_000
+    # PAYG top-up packs are defined in app/services/credits.py (PACKS)
     # Named monthly plans (allotment granted on assign / monthly refill)
-    plan_free_credits: int = 100
-    plan_starter_credits: int = 2_000
-    plan_growth_credits: int = 10_000
-    plan_business_credits: int = 25_000
+    plan_free_credits: int = 250
+    plan_starter_credits: int = 25_000
+    plan_growth_credits: int = 150_000
+    plan_business_credits: int = 500_000
+    plan_scale_credits: int = 2_250_000
+    # Shown on the "Enterprise: Contact us" pricing card (optional)
+    sales_contact_email: str = ""
     plan_period_days: int = 30
     # Fair billing: do not keep charges for inconclusive verify results
     credit_refund_unknown: bool = True

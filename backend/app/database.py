@@ -168,15 +168,21 @@ def ensure_schema_upgrades() -> None:
                     "WHERE email_verified_at IS NULL"
                 )
             )
-        try:
-            conn.execute(
-                text(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_google_sub "
-                    "ON users (google_sub)"
-                )
+        if "users" in inspect(conn).get_table_names():
+            insp = inspect(conn)
+            google_sub_unique = any(
+                u["column_names"] == ["google_sub"] for u in insp.get_unique_constraints("users")
+            ) or any(
+                i.get("unique") and i["column_names"] == ["google_sub"]
+                for i in insp.get_indexes("users")
             )
-        except Exception:  # noqa: BLE001 - created by create_all / Alembic already
-            pass
+            if not google_sub_unique:
+                conn.execute(
+                    text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_google_sub "
+                        "ON users (google_sub)"
+                    )
+                )
         apply_index_layout(conn)
         # Backfill null plans / usernames on existing rows
         try:
@@ -212,6 +218,68 @@ def ensure_schema_upgrades() -> None:
                 )
         except Exception:  # noqa: BLE001
             pass
+
+
+def _sqlite_sync_users_checks() -> None:
+    """Rebuild the SQLite users table when its CHECK constraints are older than the model.
+
+    SQLite cannot ALTER a CHECK constraint (e.g. a new plan id), so the table is
+    rebuilt the documented way: foreign keys off (so dropping the old table does
+    not cascade-delete wallets, sessions, history …), copy rows, swap, verify.
+    PostgreSQL gets the same change from an Alembic migration.
+    """
+    from sqlalchemy.schema import CreateIndex, CreateTable
+
+    from app.models import User
+
+    table = User.__table__
+    raw = engine.raw_connection()
+    try:
+        dbapi = raw.driver_connection
+        cur = dbapi.cursor()
+        row = cur.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='users'"
+        ).fetchone()
+        wanted = next(
+            str(c.sqltext) for c in table.constraints if getattr(c, "name", None) == "ck_users_plan"
+        )
+        if row is None or wanted in (row[0] or ""):
+            return
+        previous_isolation = dbapi.isolation_level
+        dbapi.isolation_level = None  # manual transaction control
+        cur.execute("PRAGMA foreign_keys=OFF")
+        try:
+            cur.execute("BEGIN IMMEDIATE")
+            try:
+                old_cols = [r[1] for r in cur.execute("PRAGMA table_info(users)").fetchall()]
+                ddl = str(CreateTable(table).compile(dialect=engine.dialect))
+                cur.execute(ddl.replace("CREATE TABLE users", "CREATE TABLE users__rebuild", 1))
+                new_cols = [
+                    r[1] for r in cur.execute("PRAGMA table_info(users__rebuild)").fetchall()
+                ]
+                cols = ", ".join(f'"{c}"' for c in new_cols if c in old_cols)
+                before = cur.execute("SELECT count(*) FROM users").fetchone()[0]
+                cur.execute(f"INSERT INTO users__rebuild ({cols}) SELECT {cols} FROM users")
+                cur.execute("DROP TABLE users")
+                cur.execute("ALTER TABLE users__rebuild RENAME TO users")
+                for index in table.indexes:
+                    cur.execute(str(CreateIndex(index).compile(dialect=engine.dialect)))
+                after = cur.execute("SELECT count(*) FROM users").fetchone()[0]
+                broken = cur.execute("PRAGMA foreign_key_check").fetchall()
+                if after != before or broken:
+                    raise RuntimeError(
+                        f"users rebuild check failed (rows {before}->{after}, fk issues {len(broken)})"
+                    )
+                cur.execute("COMMIT")
+                logger.info("Rebuilt users table with updated CHECK constraints (%s rows)", after)
+            except Exception:
+                cur.execute("ROLLBACK")
+                raise
+        finally:
+            cur.execute("PRAGMA foreign_keys=ON")
+            dbapi.isolation_level = previous_isolation
+    finally:
+        raw.close()
 
 
 def seed_default_admin() -> None:
@@ -257,6 +325,8 @@ def init_db() -> None:
     if settings.auto_create_schema:
         Base.metadata.create_all(bind=engine)
         ensure_schema_upgrades()
+        if _is_sqlite(settings.database_url):
+            _sqlite_sync_users_checks()
     # Production (Alembic-managed schema) needs an admin too
     try:
         seed_default_admin()

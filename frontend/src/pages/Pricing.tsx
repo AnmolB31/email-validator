@@ -2,15 +2,17 @@ import { useEffect, useState } from "react";
 import { PageHeader } from "../components/PageHeader";
 import { Link } from "react-router-dom";
 import { CurrencySelect } from "../components/CurrencySelect";
+import { EnterpriseContactModal } from "../components/EnterpriseContactModal";
 import { PricingPlans } from "../components/PricingPlans";
 import { LoadingSpinner } from "../components/LoadingSpinner";
 import { useCredits } from "../credits/CreditsContext";
 import { useCurrency } from "../currency/CurrencyContext";
 
 export function PricingPage() {
-  const { plan, plans, packs, prices, refundUnknown, refresh, balance, outOfCredits } = useCredits();
+  const { plan, plans, enterprise, comparisonRows, packs, prices, refundUnknown, refresh, balance, outOfCredits } = useCredits();
   const { currency } = useCurrency();
   const [loading, setLoading] = useState(true);
+  const [contactOpen, setContactOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -41,7 +43,7 @@ export function PricingPage() {
         title="Plans & credits"
         description={
           <>
-            Monthly credit plans plus pay-as-you-go packs.
+            Subscribe for the lowest price per check, or buy a one-time pack that never expires.
             {refundUnknown ? " Unknown results are never charged." : null} Plans and packs are
             assigned by your account administrator.
           </>
@@ -62,59 +64,95 @@ export function PricingPage() {
         </span>
         <span className="badge bg-accent-soft text-accent-dark">Plan: {plan || "free"}</span>
         {outOfCredits ? <span className="badge bg-bad-soft text-bad">Out of credits</span> : null}
-        <span className="text-xs text-ink-mute">
-          Prices shown in {currency}, converted from USD.
-        </span>
+        {currency !== "USD" ? (
+          <span className="text-xs text-ink-mute">Prices shown in {currency}, converted from USD.</span>
+        ) : null}
       </div>
 
       <PricingPlans
         plans={plans}
         packs={packs}
+        enterprise={enterprise}
+        comparisonRows={comparisonRows}
         currentPlan={plan}
         mode="user"
         showCurrencySelect={false}
+        onContactSales={() => setContactOpen(true)}
       />
+      <EnterpriseContactModal open={contactOpen} onClose={() => setContactOpen(false)} />
 
-      <section className="card p-6 sm:p-8">
-        <h2 className="font-display text-xl font-bold">Credit costs</h2>
-        <p className="mt-1 text-sm text-[var(--ink-mute)]">
-          What each action deducts from your wallet
-        </p>
-        <div className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {Object.entries(prices).map(([key, cost]) => (
-            <div
-              key={key}
-              className="flex items-center justify-between border border-[var(--line)] bg-[var(--bg)] px-4 py-3 text-sm"
-            >
-              <span className="capitalize text-[var(--ink-soft)]">{key.replace(/_/g, " ")}</span>
-              <span className="font-semibold">
-                {cost} credit{cost === 1 ? "" : "s"}
-              </span>
-            </div>
-          ))}
+      <section className="card grid gap-8 p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+        <div>
+          <h2 className="font-display text-2xl font-bold tracking-tight">How credits work</h2>
+          <ol className="mt-5 space-y-4">
+            {[
+              ["Get credits", "From a monthly plan or a one-time pack. Both go into the same wallet."],
+              ["Run checks", "Each action deducts the credits shown in the list."],
+              [
+                "Pay only for answers",
+                `${refundUnknown ? "Unknown verification results are refunded. " : ""}Bulk duplicates are never charged.`,
+              ],
+            ].map(([title, body], i) => (
+              <li key={title} className="flex gap-3">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-xs font-bold text-[var(--accent-dark)]">
+                  {i + 1}
+                </span>
+                <div>
+                  <p className="font-semibold">{title}</p>
+                  <p className="mt-0.5 text-sm text-[var(--ink-mute)]">{body}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div>
+          <p className="section-title">Credit cost per action</p>
+          <dl className="mt-3 divide-y divide-[var(--line)] rounded-[var(--radius)] border border-[var(--line)]">
+            {Object.entries(prices).map(([key, cost]) => (
+              <div key={key} className="flex items-center justify-between px-4 py-2.5 text-sm">
+                <dt className="capitalize text-[var(--ink-soft)]">{key.replace(/_/g, " ")}</dt>
+                <dd className="font-semibold tabular-nums">
+                  {cost} credit{cost === 1 ? "" : "s"}
+                </dd>
+              </div>
+            ))}
+          </dl>
         </div>
       </section>
 
-      <section className="grid gap-4 md:grid-cols-3">
-        {[
-          {
-            title: "Fair billing",
-            body: "Unknown verification results are refunded. Bulk duplicates are never charged.",
-          },
-          {
-            title: "Hard stop at zero",
-            body: "When credits run out, paid services pause until your provider tops you up.",
-          },
-          {
-            title: "Provider assigned",
-            body: "Plans and packs are assigned by your account administrator.",
-          },
-        ].map((item) => (
-          <div key={item.title} className="card p-5">
-            <h3 className="font-semibold">{item.title}</h3>
-            <p className="mt-2 text-sm leading-relaxed text-[var(--ink-mute)]">{item.body}</p>
-          </div>
-        ))}
+      <section className="space-y-4">
+        <h2 className="font-display text-2xl font-bold tracking-tight">Questions</h2>
+        <div className="card divide-y divide-[var(--line)]">
+          {[
+            [
+              "Should I choose a plan or a pack?",
+              "Choose a plan if you verify every month: it costs less per check and paid plans refill automatically. Choose a pack for a one-off list or to top up mid-month: you pay once and the credits never expire.",
+            ],
+            [
+              "Can I have a plan and packs at the same time?",
+              "Yes. Both add credits to the same wallet, and a plan refill adds to your balance instead of replacing it.",
+            ],
+            ["How does yearly billing work?", "A yearly plan costs 10 × the monthly price, so you get 12 months for the price of 10."],
+            ...(refundUnknown
+              ? [["Am I charged for unknown results?", "No. Unknown verification results are refunded, and bulk duplicates are never charged."]]
+              : []),
+            ["What happens when I run out of credits?", "Paid services pause until your provider tops you up."],
+            [
+              "How do I get a plan or a pack?",
+              "Plans and packs are assigned by your account administrator. For more than the largest plan, ask about Enterprise pricing.",
+            ],
+          ].map(([q, a]) => (
+            <details key={q} className="group px-5 py-4">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-semibold [&::-webkit-details-marker]:hidden">
+                {q}
+                <span aria-hidden className="text-lg leading-none text-[var(--ink-mute)] transition group-open:rotate-45">
+                  +
+                </span>
+              </summary>
+              <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[var(--ink-mute)]">{a}</p>
+            </details>
+          ))}
+        </div>
       </section>
     </div>
   );

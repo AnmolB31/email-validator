@@ -14,6 +14,8 @@ type CreditsContextValue = {
   balance: number | null;
   plan: PlanId | null;
   plans: CreditsMe["plans"];
+  enterprise: CreditsMe["enterprise"];
+  comparisonRows: NonNullable<CreditsMe["comparison_rows"]>;
   prices: Record<string, number>;
   packs: CreditsMe["packs"];
   serviceGrants: Record<string, boolean>;
@@ -72,6 +74,8 @@ export function CreditsProvider({ children }: { children: ReactNode }) {
       balance: data?.balance ?? null,
       plan: data?.plan ?? null,
       plans: data?.plans ?? [],
+      enterprise: data?.enterprise ?? null,
+      comparisonRows: data?.comparison_rows ?? [],
       prices: data?.prices ?? {},
       packs: data?.packs ?? [],
       serviceGrants: data?.service_grants ?? {},

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -6,20 +6,28 @@ from app.database import get_db
 from app.deps import get_current_user
 from app.models import CreditLedger, User
 from app.schemas import (
+    EnterpriseInquiryCreate,
+    EnterpriseInquiryResponse,
     CreditLedgerItem,
     CreditLedgerResponse,
     CreditPackInfo,
+    ComparisonRow,
     CreditsMeResponse,
+    EnterpriseOffer,
     PlanInfo,
     ServiceCatalogItem,
 )
 from app.services.credits import (
+    PLAN_COMPARISON_ROWS,
+    PLAN_IDS,
+    enterprise_offer,
     get_or_create_wallet,
     maybe_refill_plan,
     pack_catalog,
     plan_catalog,
     pricing_catalog,
 )
+from app.services.enterprise import create_inquiry
 from app.services.service_access import SERVICE_CATALOG, get_user_grants
 
 router = APIRouter(prefix="/api/v1/credits", tags=["credits"])
@@ -41,7 +49,7 @@ def credits_me(
             name=str(p["name"]),
             credits=int(p["credits"]),
             price_usd=float(p.get("price_usd") or 0),
-            per_credit_usd=float(p.get("per_credit_usd") or 0),
+            price_per_1000_usd=float(p.get("price_per_1000_usd") or 0),
             blurb=str(p.get("blurb") or ""),
             popular=bool(p.get("popular") or False),
         )
@@ -53,6 +61,10 @@ def credits_me(
             name=str(p["name"]),
             monthly_credits=int(p["monthly_credits"]),
             price_usd=float(p.get("price_usd") or 0),
+            annual_price_usd=float(p.get("annual_price_usd") or 0),
+            price_per_1000_usd=p.get("price_per_1000_usd"),
+            includes=[str(k) for k in (p.get("includes") or [])],
+            support=str(p.get("support") or ""),
             blurb=str(p.get("blurb") or ""),
             popular=bool(p.get("popular") or False),
             features=[str(f) for f in (p.get("features") or [])],
@@ -60,7 +72,7 @@ def credits_me(
         for p in plan_catalog().values()
     ]
     plan = (user.plan or "free").lower()
-    if plan not in {"free", "starter", "growth", "business"}:
+    if plan not in PLAN_IDS:
         plan = "free"
     grants = get_user_grants(user) if user.role != "admin" else {s["id"]: False for s in SERVICE_CATALOG}
     return CreditsMeResponse(
@@ -72,6 +84,8 @@ def credits_me(
         prices=pricing_catalog(),
         packs=packs,
         plans=plans,
+        enterprise=EnterpriseOffer(**enterprise_offer()),
+        comparison_rows=[ComparisonRow(key=k, label=label) for k, label in PLAN_COMPARISON_ROWS],
         service_grants=grants,
         service_catalog=[ServiceCatalogItem(**item) for item in SERVICE_CATALOG],
     )
@@ -101,4 +115,20 @@ def credits_ledger(
         page=page,
         page_size=page_size,
         balance=wallet.balance,
+    )
+
+
+@router.post(
+    "/enterprise-inquiry",
+    response_model=EnterpriseInquiryResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def enterprise_inquiry(
+    payload: EnterpriseInquiryCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> EnterpriseInquiryResponse:
+    row = create_inquiry(db, user, payload)
+    return EnterpriseInquiryResponse(
+        id=row.id, message="Thanks! Our team will contact you shortly."
     )

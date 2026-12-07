@@ -15,12 +15,18 @@ Per-user prepaid credit wallets with **named plans**, **PAYG packs**, **hard sto
 
 ## Named plans (defaults)
 
-| Plan | Monthly credits | Display price | Notes |
-|------|-----------------|---------------|-------|
-| free | 100 | $0 | Welcome credits on signup |
-| starter | 2,000 | $49/mo | Auto-refills every 30 days |
-| growth | 10,000 | $149/mo | Most popular · auto-refill |
-| business | 25,000 | $349/mo | Auto-refills every 30 days |
+| Plan | Monthly credits | Monthly (USD) | Annual (USD) | Per 1,000 checks | Notes |
+|------|-----------------|---------------|--------------|------------------|-------|
+| free | 250 | $0 | $0 | – | Welcome credits on signup |
+| starter | 25,000 | $23.99 | $239.90 | $0.96 | Auto-refills every 30 days |
+| growth | 150,000 | $84.99 | $849.90 | $0.57 | Most popular · auto-refill |
+| business | 500,000 | $249 | $2,490 | $0.50 | Auto-refills every 30 days |
+| scale | 2,250,000 | $899 | $8,990 | $0.40 | Auto-refills every 30 days |
+| Enterprise | above 2.25M | Contact us | Contact us | – | Card only, not an assignable plan (`SALES_CONTACT_EMAIL`) |
+
+The annual price is always 10 × the monthly price. Prices live in
+`PLAN_MONTHLY_PRICE_USD` (`backend/app/services/credits.py`); credits in `PLAN_*_CREDITS`
+settings. Plan ids are stored on `users.plan`: never rename one, change only its values.
 
 UI: user `/pricing`, wallet `/credits`, admin `/admin/plans`.
 
@@ -37,12 +43,17 @@ Admin `POST /api/v1/admin/credits/assign-plan` sets `users.plan` + `plan_period_
 
 ## Packs (PAYG top-ups)
 
-| Pack id | Credits |
-|---------|---------|
-| topup_100 | 100 |
-| topup_500 | 500 |
-| topup_2000 | 2,000 |
-| topup_10000 | 10,000 |
+Defined in `PACKS` in `backend/app/services/credits.py`. Pack credits never expire
+(a plan's monthly refill adds to the balance, it does not reset it).
+
+| Pack id | Credits | Price (USD) | Per 1,000 checks |
+|---------|---------|-------------|------------------|
+| topup_1500 | 1,500 | $2.99 | $1.99 |
+| topup_10000 | 10,000 | $12.99 | $1.30 |
+| topup_75000 | 75,000 | $59.99 | $0.80 |
+| topup_150000 | 150,000 | $99.99 | $0.67 |
+| topup_500000 | 500,000 | $299.99 | $0.60 |
+| topup_1000000 | 1,000,000 | $449.99 | $0.45 |
 
 New users: **50** welcome credits + plan `free`. Seed admin: **10_000**.
 
@@ -53,5 +64,7 @@ New users: **50** welcome credits + plan `free`. Seed admin: **10_000**.
 - `POST /api/v1/admin/credits/grant`
 - `POST /api/v1/admin/credits/grant-pack`
 - `POST /api/v1/admin/credits/assign-plan`
+- `POST /api/v1/credits/enterprise-inquiry` — Enterprise "Contact team" form (max 3 per user per day); emailed to `SALES_CONTACT_EMAIL`, or `SEED_ADMIN_EMAIL` when empty
+- `GET /api/v1/admin/enterprise-inquiries` — the requests, newest first (also shown on Admin → Pricing)
 
-Env knobs: `WELCOME_CREDITS`, `SEED_ADMIN_CREDITS`, `PLAN_*_CREDITS`, `PLAN_PERIOD_DAYS`, `CREDIT_PACK_*`, `CREDIT_COST_*`, `CREDIT_REFUND_UNKNOWN`.
+Env knobs: `WELCOME_CREDITS`, `SEED_ADMIN_CREDITS`, `PLAN_*_CREDITS`, `PLAN_PERIOD_DAYS`, `CREDIT_COST_*`, `CREDIT_REFUND_UNKNOWN`.

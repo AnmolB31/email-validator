@@ -15,7 +15,49 @@ from app.models import CreditLedger, CreditWallet, User
 
 logger = logging.getLogger("vali-mail.credits")
 
-PLAN_IDS = ("free", "starter", "growth", "business")
+# Plan ids are stored on users.plan; never rename an existing id, only change its values.
+PLAN_IDS = ("free", "starter", "growth", "business", "scale")
+PAID_PLAN_IDS = tuple(p for p in PLAN_IDS if p != "free")
+
+# Monthly list prices in USD. The annual price is always 10 × the monthly price.
+PLAN_MONTHLY_PRICE_USD = {
+    "free": 0.0,
+    "starter": 23.99,
+    "growth": 84.99,
+    "business": 249.0,
+    "scale": 899.0,
+}
+ANNUAL_MONTHS_CHARGED = 10
+
+# Rows of the "Compare plans" table (key, label), in display order
+PLAN_COMPARISON_ROWS = (
+    ("api", "REST API & API keys"),
+    ("fair_billing", "Unknown results never charged"),
+    ("bulk", "Bulk CSV verification"),
+    ("finder", "Email finder & scoring"),
+    ("activity", "Activity likelihood"),
+    ("full_suite", "Full services suite"),
+    ("auto_refill", "Monthly auto-refill"),
+    ("onboarding", "Dedicated onboarding"),
+)
+_BASE = ("api", "fair_billing")
+_STARTER = _BASE + ("bulk", "finder", "activity", "auto_refill")
+_GROWTH = _STARTER + ("full_suite",)
+_BUSINESS = _GROWTH + ("onboarding",)
+PLAN_INCLUDES = {
+    "free": _BASE,
+    "starter": _STARTER,
+    "growth": _GROWTH,
+    "business": _BUSINESS,
+    "scale": _BUSINESS,
+}
+PLAN_SUPPORT = {
+    "free": "Community",
+    "starter": "Email",
+    "growth": "Priority",
+    "business": "Priority + SLA",
+    "scale": "Priority + SLA",
+}
 
 
 def pricing_catalog() -> dict[str, int]:
@@ -32,42 +74,45 @@ def pricing_catalog() -> dict[str, int]:
     }
 
 
+# PAYG top-up packs: (credits, USD price). Pack credits never expire.
+PACKS = (
+    (1_500, 2.99),
+    (10_000, 12.99),
+    (75_000, 59.99),
+    (150_000, 99.99),
+    (500_000, 299.99),
+    (1_000_000, 449.99),
+)
+BEST_VALUE_PACK_CREDITS = 1_000_000
+
+
 def pack_catalog() -> dict[str, dict]:
-    s = get_settings()
+    catalog: dict[str, dict] = {}
+    for credits, price in PACKS:
+        pack_id = f"topup_{credits}"
+        label = f"{credits // 1_000_000}M" if credits >= 1_000_000 else f"{credits / 1000:g}K"
+        catalog[pack_id] = {
+            "id": pack_id,
+            "name": f"{label} Pack",
+            "credits": credits,
+            "price_usd": price,
+            "price_per_1000_usd": round(price / credits * 1000, 2),
+            "popular": credits == BEST_VALUE_PACK_CREDITS,
+        }
+    return catalog
+
+
+def _plan_prices(plan_id: str, monthly_credits: int) -> dict:
+    monthly = PLAN_MONTHLY_PRICE_USD[plan_id]
     return {
-        "topup_100": {
-            "id": "topup_100",
-            "name": "Starter Pack",
-            "credits": s.credit_pack_100,
-            "price_usd": 9,
-            "per_credit_usd": round(9 / max(1, s.credit_pack_100), 4),
-            "blurb": "Quick top-up for light cleaning",
-        },
-        "topup_500": {
-            "id": "topup_500",
-            "name": "Growth Pack",
-            "credits": s.credit_pack_500,
-            "price_usd": 29,
-            "per_credit_usd": round(29 / max(1, s.credit_pack_500), 4),
-            "blurb": "Best mid-cycle refill",
-            "popular": True,
-        },
-        "topup_2000": {
-            "id": "topup_2000",
-            "name": "Business Pack",
-            "credits": s.credit_pack_2000,
-            "price_usd": 79,
-            "per_credit_usd": round(79 / max(1, s.credit_pack_2000), 4),
-            "blurb": "For bulk list runs",
-        },
-        "topup_10000": {
-            "id": "topup_10000",
-            "name": "Scale Pack",
-            "credits": s.credit_pack_10000,
-            "price_usd": 249,
-            "per_credit_usd": round(249 / max(1, s.credit_pack_10000), 4),
-            "blurb": "Agency / high-volume top-up",
-        },
+        "includes": list(PLAN_INCLUDES[plan_id]),
+        "support": PLAN_SUPPORT[plan_id],
+        "price_usd": monthly,
+        "annual_price_usd": round(monthly * ANNUAL_MONTHS_CHARGED, 2),
+        # Cost per 1,000 checks (1 credit = 1 check); None for the free plan
+        "price_per_1000_usd": (
+            round(monthly / monthly_credits * 1000, 2) if monthly and monthly_credits else None
+        ),
     }
 
 
@@ -78,7 +123,7 @@ def plan_catalog() -> dict[str, dict]:
             "id": "free",
             "name": "Free",
             "monthly_credits": s.plan_free_credits,
-            "price_usd": 0,
+            **_plan_prices("free", s.plan_free_credits),
             "blurb": "Evaluate Vali-Mail with a limited monthly allotment",
             "popular": False,
             "features": [
@@ -93,7 +138,7 @@ def plan_catalog() -> dict[str, dict]:
             "id": "starter",
             "name": "Starter",
             "monthly_credits": s.plan_starter_credits,
-            "price_usd": 49,
+            **_plan_prices("starter", s.plan_starter_credits),
             "blurb": "For solo operators cleaning lists every week",
             "popular": False,
             "features": [
@@ -109,7 +154,7 @@ def plan_catalog() -> dict[str, dict]:
             "id": "growth",
             "name": "Growth",
             "monthly_credits": s.plan_growth_credits,
-            "price_usd": 149,
+            **_plan_prices("growth", s.plan_growth_credits),
             "blurb": "For teams running regular list hygiene",
             "popular": True,
             "features": [
@@ -125,18 +170,52 @@ def plan_catalog() -> dict[str, dict]:
             "id": "business",
             "name": "Business",
             "monthly_credits": s.plan_business_credits,
-            "price_usd": 349,
+            **_plan_prices("business", s.plan_business_credits),
             "blurb": "For agencies and high-volume API usage",
             "popular": False,
             "features": [
                 f"{s.plan_business_credits:,} credits / month",
                 "Everything in Growth",
-                "Highest monthly allotment",
                 "Dedicated onboarding (POC)",
                 "Monthly auto-refill",
                 "Priority + SLA-style support",
             ],
         },
+        "scale": {
+            "id": "scale",
+            "name": "Scale",
+            "monthly_credits": s.plan_scale_credits,
+            **_plan_prices("scale", s.plan_scale_credits),
+            "blurb": "For platforms verifying millions of addresses a month",
+            "popular": False,
+            "features": [
+                f"{s.plan_scale_credits:,} credits / month",
+                "Everything in Business",
+                "Highest monthly allotment",
+                "Lowest cost per check",
+                "Monthly auto-refill",
+                "Priority + SLA-style support",
+            ],
+        },
+    }
+
+
+def enterprise_offer() -> dict:
+    """The "Enterprise: Contact us" card — not an assignable plan."""
+    s = get_settings()
+    return {
+        "name": "Enterprise",
+        "min_monthly_credits": s.plan_scale_credits,
+        "contact_email": s.sales_contact_email.strip() or None,
+        "includes": [key for key, _ in PLAN_COMPARISON_ROWS],
+        "support": "Dedicated",
+        "blurb": f"More than {s.plan_scale_credits:,} checks a month",
+        "features": [
+            f"Above {s.plan_scale_credits:,} credits / month",
+            "Custom volume pricing",
+            "Annual or monthly billing",
+            "Dedicated support",
+        ],
     }
 
 

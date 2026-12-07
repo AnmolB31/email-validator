@@ -9,6 +9,7 @@ from app.config import get_settings
 from app.database import check_database, database_backend_label, get_db
 from app.deps import require_admin
 from app.models import (
+    EnterpriseInquiry,
     AuthSession,
     BulkJob,
     CreditLedger,
@@ -18,6 +19,8 @@ from app.models import (
     Verification,
 )
 from app.schemas import (
+    EnterpriseInquiryItem,
+    EnterpriseInquiryListResponse,
     AdminAnalyticsInsight,
     AdminAnalyticsResponse,
     AdminAssignPlanRequest,
@@ -44,6 +47,7 @@ from app.schemas import (
 from app.services.account_validation import assert_unique_email, assert_unique_username
 from app.services.email_verification import mark_verified
 from app.services.credits import (
+    PAID_PLAN_IDS,
     assign_plan,
     credit,
     ensure_wallet_for_new_user,
@@ -225,6 +229,19 @@ def admin_assign_plan(
         balance=balance,
         message=f"{verb} plan '{plan_id}' for {user.email} (by {admin.email})",
         plan=plan_id,  # type: ignore[arg-type]
+    )
+
+
+@router.get("/enterprise-inquiries", response_model=EnterpriseInquiryListResponse)
+def admin_enterprise_inquiries(
+    limit: int = Query(50, ge=1, le=200),
+    _: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> EnterpriseInquiryListResponse:
+    q = db.query(EnterpriseInquiry)
+    rows = q.order_by(EnterpriseInquiry.created_at.desc()).limit(limit).all()
+    return EnterpriseInquiryListResponse(
+        items=[EnterpriseInquiryItem.model_validate(r) for r in rows], total=q.count()
     )
 
 
@@ -508,7 +525,7 @@ def admin_analytics(
         plan = str(item["plan"] or item["row"].plan or "free")
         plan_distribution[plan] = plan_distribution.get(plan, 0) + 1
     paid_users = sum(
-        count for plan, count in plan_distribution.items() if plan in {"starter", "growth", "business"}
+        count for plan, count in plan_distribution.items() if plan in PAID_PLAN_IDS
     )
     paid_plan_percent = (
         round((paid_users / end_users_ever) * 100, 1) if end_users_ever else 0.0

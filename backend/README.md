@@ -226,9 +226,9 @@ All settings come from environment variables (or `backend/.env`), parsed by `Set
 | `DATA_ENCRYPTION_KEY` | dev value | Fernet + blind-index key. **Changing it makes existing ciphertext unreadable** |
 | `PRIVACY_ADMIN_CAN_VIEW_ALL` | `false` | Break-glass: lets admins read all users' rows |
 | `WELCOME_CREDITS` / `SEED_ADMIN_CREDITS` | 50 / 10 000 | |
-| `PLAN_FREE_CREDITS` … `PLAN_BUSINESS_CREDITS` | 100 / 2 000 / 10 000 / 25 000 | Monthly allotments |
+| `PLAN_FREE_CREDITS` … `PLAN_SCALE_CREDITS` | 250 / 25 000 / 150 000 / 500 000 / 2 250 000 | Monthly allotments |
+| `SALES_CONTACT_EMAIL` | empty | Inbox for Enterprise "Contact team" requests (falls back to `SEED_ADMIN_EMAIL`); also shown as an "Or email" link |
 | `PLAN_PERIOD_DAYS` | 30 | |
-| `CREDIT_PACK_100` / `CREDIT_PACK_500` / `CREDIT_PACK_2000` / `CREDIT_PACK_10000` | 100 / 500 / 2 000 / 10 000 | Top-up pack sizes |
 | `CREDIT_COST_VERIFY`, `_BULK_ROW`, `_FINDER`, `_ACTIVITY`, `_SERVER_TEST`, `_DMARC`, `_BLACKLIST` | 1,1,2,1,1,1,1 | Per-call prices |
 | `CREDIT_REFUND_UNKNOWN` | `true` | Refund `unknown` results |
 | `ACTIVITY_PROVIDER` | `blended` | `heuristic` \| `demo_esp` \| `blended` |
@@ -479,6 +479,7 @@ Jobs belong to their owner. Other users get `404`, unless the caller is an admin
 | POST | `/credits/grant` | `{user_id, amount, note}` |
 | POST | `/credits/grant-pack` | `{user_id, pack_id}` |
 | POST | `/credits/assign-plan` | `{user_id, plan_id, grant_credits}` |
+| GET | `/enterprise-inquiries` | Enterprise "Contact team" requests, newest first |
 | GET | `/analytics` | Platform KPIs: users (including deleted), verifications, credits, rates, plan/status distributions, 14-day series, top services, generated insights |
 | GET | `/queries/user?q=` | Find a user by id, email, username or partial match → profile, balance, grants, counts, recent ledger |
 

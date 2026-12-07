@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from app.models import User
 from app.schemas import UserPublic
+from app.services.credits import PLAN_IDS
 from app.services.service_access import get_user_grants
 
 
 def user_to_public(user: User) -> UserPublic:
     plan = (user.plan or "free").lower()
-    if plan not in {"free", "starter", "growth", "business"}:
+    if plan not in PLAN_IDS:
         plan = "free"
     return UserPublic(
         id=user.id,

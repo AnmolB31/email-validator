@@ -5,7 +5,7 @@ export type CreditPack = {
   name: string;
   credits: number;
   price_usd?: number;
-  per_credit_usd?: number;
+  price_per_1000_usd?: number;
   blurb?: string;
   popular?: boolean;
 };
@@ -15,12 +15,32 @@ export type PlanInfo = {
   name: string;
   monthly_credits: number;
   price_usd?: number;
+  /** Always 10 × the monthly price */
+  annual_price_usd?: number;
+  /** Cost per 1,000 checks; null for the free plan */
+  price_per_1000_usd?: number | null;
+  /** Keys of comparison rows this plan includes */
+  includes?: string[];
+  support?: string;
   blurb: string;
   popular?: boolean;
   features?: string[];
 };
 
-export type PlanId = "free" | "starter" | "growth" | "business";
+export type PlanId = "free" | "starter" | "growth" | "business" | "scale";
+
+/** "Enterprise: Contact us" card — not an assignable plan */
+export type EnterpriseOffer = {
+  name: string;
+  min_monthly_credits: number;
+  contact_email: string | null;
+  blurb: string;
+  features: string[];
+  includes?: string[];
+  support?: string;
+};
+
+export type ComparisonRow = { key: string; label: string };
 
 export type ServiceCatalogItem = {
   id: string;
@@ -37,6 +57,8 @@ export type CreditsMe = {
   prices: Record<string, number>;
   packs: CreditPack[];
   plans: PlanInfo[];
+  enterprise?: EnterpriseOffer | null;
+  comparison_rows?: ComparisonRow[];
   service_grants: Record<string, boolean>;
   service_catalog: ServiceCatalogItem[];
 };
@@ -104,4 +126,42 @@ export async function adminAssignPlan(payload: {
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export type EnterpriseVolume = "2.25M-5M" | "5M-10M" | "10M-25M" | "25M+" | "not_sure";
+
+export const ENTERPRISE_VOLUMES: { value: EnterpriseVolume; label: string }[] = [
+  { value: "2.25M-5M", label: "2.25M – 5M checks / month" },
+  { value: "5M-10M", label: "5M – 10M checks / month" },
+  { value: "10M-25M", label: "10M – 25M checks / month" },
+  { value: "25M+", label: "More than 25M checks / month" },
+  { value: "not_sure", label: "Not sure yet" },
+];
+
+export type EnterpriseInquiryInput = {
+  name: string;
+  email: string;
+  company: string;
+  monthly_volume: EnterpriseVolume;
+  message?: string;
+};
+
+export type EnterpriseInquiry = EnterpriseInquiryInput & {
+  id: number;
+  user_id: number;
+  message: string | null;
+  created_at: string;
+};
+
+export async function submitEnterpriseInquiry(
+  payload: EnterpriseInquiryInput,
+): Promise<{ id: number; message: string }> {
+  return apiRequest("/api/v1/credits/enterprise-inquiry", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function adminListEnterpriseInquiries(): Promise<{ items: EnterpriseInquiry[]; total: number }> {
+  return apiRequest("/api/v1/admin/enterprise-inquiries");
 }

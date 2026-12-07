@@ -27,7 +27,7 @@ const STATUS_COLORS: Record<string, string> = {
   unknown: "#71717a",
 };
 
-const PLAN_COLORS = ["#a1a1aa", "#0d9488", "#0284c8", "#475569"];
+const PLAN_COLORS = ["#a1a1aa", "#0d9488", "#0284c8", "#475569", "#14b8a6"];
 const SERVICE_COLORS = ["#0d9488", "#0284c8", "#475569", "#d97706", "#e11d48", "#64748b"];
 
 function insightTone(severity: AdminAnalyticsInsight["severity"]) {

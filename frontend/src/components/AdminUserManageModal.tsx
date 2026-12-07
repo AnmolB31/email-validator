@@ -58,7 +58,7 @@ export function AdminUserManageModal({ user, onClose, onUpdated, onDeleted }: Pr
   const [packs, setPacks] = useState<CreditPack[]>([]);
   const [planId, setPlanId] = useState<PlanId>((user.plan as PlanId) || "starter");
   const [grantOnAssign, setGrantOnAssign] = useState(true);
-  const [packId, setPackId] = useState("topup_500");
+  const [packId, setPackId] = useState("topup_1500");
   const [amount, setAmount] = useState("100");
   const [note, setNote] = useState("Admin top-up");
 

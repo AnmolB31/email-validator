@@ -18,7 +18,7 @@ export function AdminCreditsPage() {
   const [userId, setUserId] = useState<number | "">("");
   const [amount, setAmount] = useState("100");
   const [note, setNote] = useState("Admin top-up");
-  const [packId, setPackId] = useState("topup_100");
+  const [packId, setPackId] = useState("topup_1500");
   const [planId, setPlanId] = useState<PlanId>("starter");
   const [grantOnAssign, setGrantOnAssign] = useState(true);
   const [loading, setLoading] = useState(true);

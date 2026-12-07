@@ -47,12 +47,15 @@ export function formatMoneyFromUsd(
   if (amountUsd == null || Number.isNaN(amountUsd)) return "—";
   const def = CURRENCY_BY_CODE[code];
   const converted = convertFromUsd(amountUsd, code);
+  // USD is the price list itself: show cents when a price has them ($23.99, $239.90),
+  // whole dollars otherwise ($249). Other currencies are display conversions.
+  const usdHasCents = code === "USD" && Math.round(Math.abs(converted) * 100) % 100 !== 0;
   const decimals =
     options?.forceDecimals != null
       ? options.forceDecimals
       : amountUsd === 0
         ? 0
-        : Math.abs(converted) < 1
+        : Math.abs(converted) < 1 || usdHasCents
           ? Math.max(def.decimals, 2)
           : def.decimals;
 
@@ -71,4 +74,22 @@ export function formatMoneyFromUsd(
     });
     return `${def.symbol}${rounded}`;
   }
+}
+
+/**
+ * A multiple of a monthly USD price (e.g. annual = 10 × monthly), shown so it is
+ * exactly that multiple of the monthly amount displayed in the same currency.
+ * Converting the two amounts separately could round differently (₹2,003 × 10 ≠ ₹20,032).
+ */
+export function formatMultipleOfMonthlyUsd(
+  monthlyUsd: number,
+  times: number,
+  code: CurrencyCode,
+): string {
+  if (code === "USD") return formatMoneyFromUsd(Math.round(monthlyUsd * times * 100) / 100, code);
+  const def = CURRENCY_BY_CODE[code];
+  const factor = 10 ** def.decimals;
+  const shownMonthly = Math.round(convertFromUsd(monthlyUsd, code) * factor) / factor;
+  // Back to USD only so formatMoneyFromUsd converts it to exactly shownMonthly × times
+  return formatMoneyFromUsd((shownMonthly * times) / def.perUsd, code);
 }
