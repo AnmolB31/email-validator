@@ -396,6 +396,8 @@ class AdminAssignPlanRequest(BaseModel):
     user_id: int
     plan_id: PlanLiteral
     grant_credits: bool = True
+    # Annual = 10 × the monthly price, paid once upfront; credits still arrive month by month
+    billing: Literal["monthly", "annual"] = "monthly"
 
 
 class AdminCreditGrantResponse(BaseModel):

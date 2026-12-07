@@ -65,7 +65,12 @@ export function PricingPage() {
         <span className="badge bg-accent-soft text-accent-dark">Plan: {plan || "free"}</span>
         {outOfCredits ? <span className="badge bg-bad-soft text-bad">Out of credits</span> : null}
         {currency !== "USD" ? (
-          <span className="text-xs text-ink-mute">Prices shown in {currency}, converted from USD.</span>
+          <span className="text-xs text-ink-mute">
+            Billed in USD. Local amount is approximate and based on today&apos;s rate.{" "}
+            <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer" className="underline">
+              Rates By Exchange Rate API
+            </a>
+          </span>
         ) : null}
       </div>
 
@@ -132,7 +137,14 @@ export function PricingPage() {
               "Can I have a plan and packs at the same time?",
               "Yes. Both add credits to the same wallet, and a plan refill adds to your balance instead of replacing it.",
             ],
-            ["How does yearly billing work?", "A yearly plan costs 10 × the monthly price, so you get 12 months for the price of 10."],
+            [
+              "How does annual billing work?",
+              "An annual plan costs 10 × the monthly price, paid once upfront, so you get 12 months for the price of 10. Your credits are still added month by month, not all at once.",
+            ],
+            [
+              "What do I get on the Free plan?",
+              "Your credits are topped back up to the Free allowance on the 1st of every month; unused free credits do not roll over. Bulk files are limited to 1,000 rows. Verify your email address to start using your credits.",
+            ],
             ...(refundUnknown
               ? [["Am I charged for unknown results?", "No. Unknown verification results are refunded, and bulk duplicates are never charged."]]
               : []),

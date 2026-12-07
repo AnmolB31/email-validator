@@ -121,8 +121,11 @@ def _rows_from_xlsx(content: bytes) -> list[list[object]]:
         wb.close()
 
 
-def parse_email_list(content: bytes, filename: str = "upload.csv") -> list[str]:
+def parse_email_list(
+    content: bytes, filename: str = "upload.csv", *, max_rows: int | None = None
+) -> list[str]:
     settings = get_settings()
+    max_rows = max_rows or settings.bulk_max_rows
     max_bytes = settings.bulk_max_file_mb * 1024 * 1024
     if len(content) > max_bytes:
         raise HTTPException(
@@ -151,11 +154,11 @@ def parse_email_list(content: bytes, filename: str = "upload.csv") -> list[str]:
 
     if not emails:
         raise HTTPException(status_code=400, detail="File contains no email addresses")
-    if len(emails) > settings.bulk_max_rows:
-        raise HTTPException(
-            status_code=400,
-            detail=f"File exceeds maximum of {settings.bulk_max_rows} rows",
-        )
+    if len(emails) > max_rows:
+        detail = f"File exceeds maximum of {max_rows} rows"
+        if max_rows < settings.bulk_max_rows:
+            detail += " on the Free plan. Upgrade your plan for larger files"
+        raise HTTPException(status_code=400, detail=detail)
     return emails
 
 

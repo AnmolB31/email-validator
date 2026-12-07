@@ -116,8 +116,8 @@ export function PricingPlans({
       summary: "A set number of credits every month, at the lowest cost per check.",
       facts: [
         `${plans.length} plans, up to ${maxPlanCredits.toLocaleString()} credits a month`,
-        "Paid plans refill automatically every month",
-        "Pay yearly and get 2 months free",
+        "Credits refill every month, Free included",
+        "Pay annually and get 2 months free",
       ],
       from: planFrom,
       bestFor: "Regular list cleaning and steady API traffic",
@@ -217,7 +217,10 @@ export function PricingPlans({
               <div>
                 <h2 className="font-display text-2xl font-bold tracking-tight">Monthly plans</h2>
                 <p className="mt-1 max-w-xl text-sm text-[var(--ink-mute)]">
-                  {billingNote || "Credits refill every billing period. Unknown verifications are not charged."}
+                  {billingNote ||
+                    (billing === "yearly"
+                      ? "Annual plans are paid once a year, upfront, for 10 × the monthly price. Credits are still added month by month."
+                      : "Credits refill every month. Unknown verifications are not charged.")}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
@@ -229,7 +232,7 @@ export function PricingPlans({
                   {(
                     [
                       ["monthly", "Monthly"],
-                      ["yearly", "Yearly"],
+                      ["yearly", "Annual"],
                     ] as const
                   ).map(([key, label]) => (
                     <button
@@ -295,9 +298,9 @@ export function PricingPlans({
                     </div>
                     <p className="mt-1 min-h-[16px] text-xs text-[var(--ink-mute)]">
                       {price === 0
-                        ? "Free forever"
+                        ? "Resets on the 1st of each month"
                         : billing === "yearly"
-                          ? `Save ${formatMultipleOfMonthlyUsd(price, 12 - ANNUAL_MONTHS, currency)} vs monthly`
+                          ? `Paid once a year, save ${formatMultipleOfMonthlyUsd(price, 12 - ANNUAL_MONTHS, currency)}`
                           : `or ${yearly(price)} / yr`}
                     </p>
 
@@ -409,7 +412,7 @@ export function PricingPlans({
               <div>
                 <h2 className="font-display text-2xl font-bold tracking-tight">Compare plans</h2>
                 <p className="mt-1 text-sm text-[var(--ink-mute)]">
-                  Every plan side by side. Yearly billing is 10 × the monthly price.
+                  Every plan side by side. Annual billing is 10 × the monthly price, paid once upfront.
                 </p>
               </div>
               <div className="card table-wrap">
@@ -446,7 +449,7 @@ export function PricingPlans({
                     {(
                       [
                         ["Price / month", (p: PlanInfo) => formatFromUsd(p.price_usd ?? 0), "Contact us"],
-                        ["Price / year", (p: PlanInfo) => yearly(p.price_usd ?? 0), "Contact us"],
+                        ["Price / year (annual)", (p: PlanInfo) => yearly(p.price_usd ?? 0), "Contact us"],
                         [
                           "Credits / month",
                           (p: PlanInfo) => p.monthly_credits.toLocaleString(),

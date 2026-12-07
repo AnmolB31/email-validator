@@ -17,14 +17,22 @@ Per-user prepaid credit wallets with **named plans**, **PAYG packs**, **hard sto
 
 | Plan | Monthly credits | Monthly (USD) | Annual (USD) | Per 1,000 checks | Notes |
 |------|-----------------|---------------|--------------|------------------|-------|
-| free | 250 | $0 | $0 | – | Welcome credits on signup |
+| free | 250 | $0 | $0 | – | 250 on signup, then reset to 250 on the 1st of each month (no rollover); bulk files ≤ 1,000 rows |
 | starter | 25,000 | $23.99 | $239.90 | $0.96 | Auto-refills every 30 days |
 | growth | 150,000 | $84.99 | $849.90 | $0.57 | Most popular · auto-refill |
 | business | 500,000 | $249 | $2,490 | $0.50 | Auto-refills every 30 days |
 | scale | 2,250,000 | $899 | $8,990 | $0.40 | Auto-refills every 30 days |
 | Enterprise | above 2.25M | Contact us | Contact us | – | Card only, not an assignable plan (`SALES_CONTACT_EMAIL`) |
 
-The annual price is always 10 × the monthly price. Prices live in
+The annual price is always 10 × the monthly price, paid once upfront (2 months free). Annual
+plans still receive their credits month by month. Admins pick Monthly or Annual when assigning
+a plan (`billing` on `POST /api/v1/admin/credits/assign-plan`); an annual assignment is recorded
+in the ledger as e.g. "Plan assign: Starter (annual, $239.90 billed upfront)".
+
+**Free plan:** on the 1st of each month (UTC) the balance is topped back up to 250. Unused free
+credits do not roll over; credits above 250 (packs, grants) are kept. Free bulk files are limited
+to `FREE_BULK_MAX_ROWS` (1,000) rows. Credits can only be used after the email address is verified
+(`REQUIRE_EMAIL_VERIFICATION`). Prices live in
 `PLAN_MONTHLY_PRICE_USD` (`backend/app/services/credits.py`); credits in `PLAN_*_CREDITS`
 settings. Plan ids are stored on `users.plan`: never rename one, change only its values.
 
@@ -55,7 +63,7 @@ Defined in `PACKS` in `backend/app/services/credits.py`. Pack credits never expi
 | topup_500000 | 500,000 | $299.99 | $0.60 |
 | topup_1000000 | 1,000,000 | $449.99 | $0.45 |
 
-New users: **50** welcome credits + plan `free`. Seed admin: **10_000**.
+New users: **250** credits (`WELCOME_CREDITS`, the Free plan's first month) + plan `free`. Seed admin: **10_000**.
 
 ## APIs
 
@@ -66,5 +74,10 @@ New users: **50** welcome credits + plan `free`. Seed admin: **10_000**.
 - `POST /api/v1/admin/credits/assign-plan`
 - `POST /api/v1/credits/enterprise-inquiry` — Enterprise "Contact team" form (max 3 per user per day); emailed to `SALES_CONTACT_EMAIL`, or `SEED_ADMIN_EMAIL` when empty
 - `GET /api/v1/admin/enterprise-inquiries` — the requests, newest first (also shown on Admin → Pricing)
+- `GET /api/v1/credits/fx-rates` — public, live USD exchange rates (cached 6 h)
 
-Env knobs: `WELCOME_CREDITS`, `SEED_ADMIN_CREDITS`, `PLAN_*_CREDITS`, `PLAN_PERIOD_DAYS`, `CREDIT_COST_*`, `CREDIT_REFUND_UNKNOWN`.
+Prices are stored and billed in USD only. Other currencies are display conversions at the
+live rate, shown with "≈". Prices always start in USD; a currency picked in the selector applies
+for that visit only (a reload starts in USD again). The last live rates are cached in the browser.
+
+Env knobs: `WELCOME_CREDITS`, `FREE_BULK_MAX_ROWS`, `SEED_ADMIN_CREDITS`, `PLAN_*_CREDITS`, `PLAN_PERIOD_DAYS`, `CREDIT_COST_*`, `CREDIT_REFUND_UNKNOWN`.

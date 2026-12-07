@@ -128,6 +128,8 @@ def plan_catalog() -> dict[str, dict]:
             "popular": False,
             "features": [
                 f"{s.plan_free_credits:,} credits / month",
+                "Resets on the 1st of each month (no rollover)",
+                f"Bulk files up to {s.free_bulk_max_rows:,} rows",
                 "Single email verification",
                 "Basic services (as granted)",
                 "Fair billing — unknown results free",
@@ -462,15 +464,40 @@ def _period_elapsed(user: User, *, now: datetime | None = None) -> bool:
     return now >= start + timedelta(days=settings.plan_period_days)
 
 
-def maybe_refill_plan(db: Session, user: User) -> int | None:
-    """If the plan period rolled over, grant another monthly allotment (paid plans only).
+def _reset_free_credits(db: Session, user: User) -> int | None:
+    """Free plan: back up to the monthly allotment on the 1st of each month (UTC).
 
-    Free stays on welcome / one-time allotment after assign — no auto monthly refill
-    (keeps demo abuse low). Starter+ refill every PLAN_PERIOD_DAYS.
+    Unused free credits do not roll over: the balance is topped up to the allotment,
+    not added to. Credits above it (packs, admin grants) are kept, since packs never expire.
+    """
+    now = datetime.now(timezone.utc)
+    start = user.plan_period_start
+    if start is not None and start.tzinfo is None:
+        start = start.replace(tzinfo=timezone.utc)
+    if start is not None and start >= now.replace(day=1, hour=0, minute=0, second=0, microsecond=0):
+        return None
+    user.plan_period_start = now
+    db.add(user)
+    db.flush()
+    top_up = get_settings().plan_free_credits - get_or_create_wallet(db, user.id).balance
+    if top_up <= 0:
+        db.commit()
+        return None
+    return credit(
+        db, user, top_up, reason="Monthly free credits", service_key="plan_refill", ref_id="free"
+    )
+
+
+def maybe_refill_plan(db: Session, user: User) -> int | None:
+    """Grant the plan's monthly credits when a new period starts.
+
+    Free resets to its allotment on the 1st of each month (see _reset_free_credits).
+    Starter+ add a full allotment every PLAN_PERIOD_DAYS (also for annual billing:
+    annual plans are paid upfront, but credits still arrive month by month).
     """
     plan_id = (user.plan or "free").lower()
     if plan_id == "free":
-        return None
+        return _reset_free_credits(db, user)
     if plan_id not in plan_catalog():
         return None
     if not _period_elapsed(user):
@@ -499,6 +526,7 @@ def assign_plan(
     *,
     grant_credits: bool = True,
     by_email: str | None = None,
+    billing: str = "monthly",
 ) -> tuple[str, int]:
     """Set user plan and optionally grant the plan's monthly credits. Returns (plan, balance)."""
     plan_id = plan_id.lower().strip()
@@ -523,7 +551,7 @@ def assign_plan(
             db,
             user,
             amount,
-            reason=f"Plan assign: {plan['name']}{who}",
+            reason=f"Plan assign: {plan['name']}{billing_label(plan_id, billing)}{who}",
             service_key="plan_assign",
             ref_id=plan_id,
         )
@@ -533,6 +561,12 @@ def assign_plan(
         db.commit()
 
     return plan_id, balance
+
+
+def billing_label(plan_id: str, billing: str) -> str:
+    """" (annual, $239.90 billed upfront)" for a paid annual plan, else ""."""
+    price = plan_catalog()[plan_id]["annual_price_usd"]
+    return f" (annual, ${price:,.2f} billed upfront)" if billing == "annual" and price else ""
 
 
 def ensure_wallet_for_new_user(db: Session, user: User, *, is_seed_admin: bool = False) -> None:

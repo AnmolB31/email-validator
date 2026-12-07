@@ -58,6 +58,8 @@ class Settings(BaseSettings):
     # Empty = system resolvers from /etc/resolv.conf.
     dns_nameservers: str = ""
     bulk_max_rows: int = 50_000
+    # Free plan: rows per bulk file
+    free_bulk_max_rows: int = 1_000
     bulk_max_file_mb: int = 25
     max_network_concurrency: int = 40
     max_email_length: int = 254
@@ -176,7 +178,8 @@ class Settings(BaseSettings):
     privacy_admin_can_view_all: bool = False
 
     # Credits
-    welcome_credits: int = 50
+    # Signup grant = the Free plan's first month (keep equal to plan_free_credits)
+    welcome_credits: int = 250
     seed_admin_credits: int = 10_000
     # PAYG top-up packs are defined in app/services/credits.py (PACKS)
     # Named monthly plans (allotment granted on assign / monthly refill)

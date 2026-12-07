@@ -49,6 +49,7 @@ from app.services.email_verification import mark_verified
 from app.services.credits import (
     PAID_PLAN_IDS,
     assign_plan,
+    billing_label,
     credit,
     ensure_wallet_for_new_user,
     get_or_create_wallet,
@@ -222,12 +223,16 @@ def admin_assign_plan(
         payload.plan_id,
         grant_credits=payload.grant_credits,
         by_email=admin.email,
+        billing=payload.billing,
     )
     verb = "Assigned" if payload.grant_credits else "Set"
     return AdminCreditGrantResponse(
         user_id=user.id,
         balance=balance,
-        message=f"{verb} plan '{plan_id}' for {user.email} (by {admin.email})",
+        message=(
+            f"{verb} plan '{plan_id}'{billing_label(plan_id, payload.billing)} "
+            f"for {user.email} (by {admin.email})"
+        ),
         plan=plan_id,  # type: ignore[arg-type]
     )
 

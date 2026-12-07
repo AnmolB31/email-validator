@@ -1,4 +1,7 @@
-/** Display currencies. Catalog amounts are stored in USD and converted for UI. */
+/**
+ * Display currencies. Prices are stored and billed in USD only; other currencies are
+ * converted at the live rate (GET /api/v1/credits/fx-rates) and shown as approximate.
+ */
 
 export type CurrencyCode = "INR" | "USD" | "EUR" | "GBP" | "AED" | "AUD" | "CAD" | "SGD" | "JPY";
 
@@ -7,23 +10,24 @@ export type CurrencyDef = {
   name: string;
   symbol: string;
   locale: string;
-  /** Units of this currency per 1 USD (POC display rates). */
+  /** Units of this currency per 1 USD: fallback used until live rates load. */
   perUsd: number;
   decimals: number;
 };
 
-export const DEFAULT_CURRENCY: CurrencyCode = "INR";
+/** Prices are shown in USD until the visitor picks another currency. */
+export const DEFAULT_CURRENCY: CurrencyCode = "USD";
 
 export const CURRENCIES: CurrencyDef[] = [
-  { code: "INR", name: "Indian Rupee", symbol: "₹", locale: "en-IN", perUsd: 83.5, decimals: 0 },
+  { code: "INR", name: "Indian Rupee", symbol: "₹", locale: "en-IN", perUsd: 93.16, decimals: 0 },
   { code: "USD", name: "US Dollar", symbol: "$", locale: "en-US", perUsd: 1, decimals: 0 },
   { code: "EUR", name: "Euro", symbol: "€", locale: "en-IE", perUsd: 0.92, decimals: 0 },
-  { code: "GBP", name: "British Pound", symbol: "£", locale: "en-GB", perUsd: 0.79, decimals: 0 },
+  { code: "GBP", name: "British Pound", symbol: "£", locale: "en-GB", perUsd: 0.77, decimals: 0 },
   { code: "AED", name: "UAE Dirham", symbol: "د.إ", locale: "en-AE", perUsd: 3.67, decimals: 0 },
-  { code: "AUD", name: "Australian Dollar", symbol: "A$", locale: "en-AU", perUsd: 1.53, decimals: 0 },
-  { code: "CAD", name: "Canadian Dollar", symbol: "C$", locale: "en-CA", perUsd: 1.36, decimals: 0 },
-  { code: "SGD", name: "Singapore Dollar", symbol: "S$", locale: "en-SG", perUsd: 1.34, decimals: 0 },
-  { code: "JPY", name: "Japanese Yen", symbol: "¥", locale: "ja-JP", perUsd: 149, decimals: 0 },
+  { code: "AUD", name: "Australian Dollar", symbol: "A$", locale: "en-AU", perUsd: 1.52, decimals: 0 },
+  { code: "CAD", name: "Canadian Dollar", symbol: "C$", locale: "en-CA", perUsd: 1.42, decimals: 0 },
+  { code: "SGD", name: "Singapore Dollar", symbol: "S$", locale: "en-SG", perUsd: 1.3, decimals: 0 },
+  { code: "JPY", name: "Japanese Yen", symbol: "¥", locale: "ja-JP", perUsd: 160.7, decimals: 0 },
 ];
 
 export const CURRENCY_BY_CODE: Record<CurrencyCode, CurrencyDef> = Object.fromEntries(
@@ -34,9 +38,20 @@ export function isCurrencyCode(value: string): value is CurrencyCode {
   return value in CURRENCY_BY_CODE;
 }
 
+/** Live rates (units per 1 USD) once loaded; the fallback in CURRENCIES until then. */
+let liveRates: Record<string, number> = {};
+
+export function setLiveRates(rates: Record<string, number>): void {
+  liveRates = rates;
+}
+
+function perUsd(code: CurrencyCode): number {
+  const live = liveRates[code];
+  return typeof live === "number" && live > 0 ? live : CURRENCY_BY_CODE[code].perUsd;
+}
+
 export function convertFromUsd(amountUsd: number, code: CurrencyCode): number {
-  const def = CURRENCY_BY_CODE[code];
-  return amountUsd * def.perUsd;
+  return amountUsd * perUsd(code);
 }
 
 export function formatMoneyFromUsd(
@@ -59,8 +74,10 @@ export function formatMoneyFromUsd(
           ? Math.max(def.decimals, 2)
           : def.decimals;
 
+  // Billed in USD: any other currency is only an approximation at today's rate
+  const approx = code !== "USD" && converted !== 0 ? "≈\u00a0" : "";
   try {
-    return new Intl.NumberFormat(def.locale, {
+    return approx + new Intl.NumberFormat(def.locale, {
       style: "currency",
       currency: def.code,
       currencyDisplay: "symbol",
@@ -72,7 +89,7 @@ export function formatMoneyFromUsd(
       minimumFractionDigits: decimals,
       maximumFractionDigits: decimals,
     });
-    return `${def.symbol}${rounded}`;
+    return `${approx}${def.symbol}${rounded}`;
   }
 }
 
@@ -91,5 +108,5 @@ export function formatMultipleOfMonthlyUsd(
   const factor = 10 ** def.decimals;
   const shownMonthly = Math.round(convertFromUsd(monthlyUsd, code) * factor) / factor;
   // Back to USD only so formatMoneyFromUsd converts it to exactly shownMonthly × times
-  return formatMoneyFromUsd((shownMonthly * times) / def.perUsd, code);
+  return formatMoneyFromUsd((shownMonthly * times) / perUsd(code), code);
 }

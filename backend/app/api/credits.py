@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -28,6 +28,7 @@ from app.services.credits import (
     pricing_catalog,
 )
 from app.services.enterprise import create_inquiry
+from app.services.fx_rates import get_usd_rates
 from app.services.service_access import SERVICE_CATALOG, get_user_grants
 
 router = APIRouter(prefix="/api/v1/credits", tags=["credits"])
@@ -132,3 +133,12 @@ def enterprise_inquiry(
     return EnterpriseInquiryResponse(
         id=row.id, message="Thanks! Our team will contact you shortly."
     )
+
+
+@router.get("/fx-rates")
+def fx_rates() -> dict:
+    """Public: live USD exchange rates for showing approximate local prices."""
+    rates = get_usd_rates()
+    if rates is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Exchange rates are unavailable")
+    return rates

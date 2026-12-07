@@ -121,6 +121,7 @@ export async function adminAssignPlan(payload: {
   user_id: number;
   plan_id: PlanId;
   grant_credits?: boolean;
+  billing?: "monthly" | "annual";
 }): Promise<AdminCreditGrantResponse> {
   return apiRequest("/api/v1/admin/credits/assign-plan", {
     method: "POST",
@@ -164,4 +165,11 @@ export async function submitEnterpriseInquiry(
 
 export async function adminListEnterpriseInquiries(): Promise<{ items: EnterpriseInquiry[]; total: number }> {
   return apiRequest("/api/v1/admin/enterprise-inquiries");
+}
+
+export type FxRates = { base: "USD"; rates: Record<string, number>; updated_at: string | null };
+
+/** Public: live USD exchange rates (cached by the server, refreshed daily). */
+export async function fetchFxRates(): Promise<FxRates> {
+  return apiRequest("/api/v1/credits/fx-rates");
 }

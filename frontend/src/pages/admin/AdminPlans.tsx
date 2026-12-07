@@ -125,7 +125,7 @@ export function AdminPlansPage() {
         comparisonRows={comparisonRows}
         mode="user"
         showCurrencySelect={false}
-        billingNote="Catalog only on this page. Fulfillment happens per customer under Users → Manage. Amounts convert from USD for display (INR default)."
+        billingNote="Catalog only on this page. Fulfillment happens per customer under Users → Manage. Billed in USD; other currencies are approximate at today's rate."
       />
     </div>
   );

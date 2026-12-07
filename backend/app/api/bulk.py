@@ -496,7 +496,12 @@ async def create_bulk_job(
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
 
-    emails = parse_email_list(content, file.filename)
+    free = (user.plan or "free").lower() == "free"
+    emails = parse_email_list(
+        content,
+        file.filename,
+        max_rows=min(get_settings().free_bulk_max_rows, get_settings().bulk_max_rows) if free else None,
+    )
     unique_emails = dedupe(emails)
     duplicates_removed = len(emails) - len(unique_emails)
 

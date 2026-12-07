@@ -203,6 +203,7 @@ All settings come from environment variables (or `backend/.env`), parsed by `Set
 | Variable | Default | Notes |
 |---|---|---|
 | `BULK_MAX_ROWS` / `BULK_MAX_FILE_MB` | 50 000 / 25 | Upload limits |
+| `FREE_BULK_MAX_ROWS` | 1 000 | Rows per bulk file on the Free plan |
 | `BULK_DNS_CONCURRENCY` | 64 | Parallel DNS lookups (one per unique domain) |
 | `BULK_SMTP_CONCURRENCY` | 128 | Parallel SMTP sessions overall |
 | `BULK_SMTP_SESSIONS_PER_DOMAIN` | 3 | |
@@ -225,7 +226,7 @@ All settings come from environment variables (or `backend/.env`), parsed by `Set
 | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` / `SEED_ADMIN_NAME` | see `.env.example` | Default password is refused in production |
 | `DATA_ENCRYPTION_KEY` | dev value | Fernet + blind-index key. **Changing it makes existing ciphertext unreadable** |
 | `PRIVACY_ADMIN_CAN_VIEW_ALL` | `false` | Break-glass: lets admins read all users' rows |
-| `WELCOME_CREDITS` / `SEED_ADMIN_CREDITS` | 50 / 10 000 | |
+| `WELCOME_CREDITS` / `SEED_ADMIN_CREDITS` | 250 / 10 000 | Signup grant = the Free plan's first month |
 | `PLAN_FREE_CREDITS` … `PLAN_SCALE_CREDITS` | 250 / 25 000 / 150 000 / 500 000 / 2 250 000 | Monthly allotments |
 | `SALES_CONTACT_EMAIL` | empty | Inbox for Enterprise "Contact team" requests (falls back to `SEED_ADMIN_EMAIL`); also shown as an "Or email" link |
 | `PLAN_PERIOD_DAYS` | 30 | |
@@ -452,6 +453,7 @@ Jobs belong to their owner. Other users get `404`, unless the caller is an admin
 |---|---|---|---|
 | GET | `/me` | 👤 | Balance, plan, period, `prices`, `packs`, `plans`, `service_grants`, `service_catalog`. Runs a monthly refill first if one is due |
 | GET | `/ledger?page=&page_size=` | 👤 | Paginated ledger + current balance |
+| GET | `/fx-rates` | public | Live USD exchange rates (ExchangeRate-API, cached 6 h; 503 if never fetched). Prices are billed in USD; the UI shows other currencies as approximate (≈) |
 
 ### Account: `/api/v1/account` (🧑)
 
@@ -639,19 +641,16 @@ Implemented in `services/credits.py`. There is no payment integration yet: admin
 - **`charged()` context manager:** every paid endpoint debits inside `with charged(...)`. If the request then fails (bad input → 400, or any server/network error), the debit is refunded in full (`service_key="refund_failed"`). Customers are never billed for a failed request.
 - **New users** get `WELCOME_CREDITS` on the `free` plan. The seed admin gets `SEED_ADMIN_CREDITS`.
 
-| Plan | Credits / month | Price (USD, display) | Auto-refill |
+| Plan | Credits / month | Price (USD / month) | Refill |
 |---|---|---|---|
-| free | 100 | 0 | No (welcome / assign only) |
-| starter | 2 000 | 49 | Every `PLAN_PERIOD_DAYS` |
-| growth | 10 000 | 149 | ✓ |
-| business | 25 000 | 349 | ✓ |
+| free | 250 | 0 | Reset to 250 on the 1st of each month (no rollover) |
+| starter | 25 000 | 23.99 | Every `PLAN_PERIOD_DAYS` |
+| growth | 150 000 | 84.99 | ✓ |
+| business | 500 000 | 249 | ✓ |
+| scale | 2 250 000 | 899 | ✓ |
 
-| Pack | Credits | Price (USD) |
-|---|---|---|
-| `topup_100` | 100 | 9 |
-| `topup_500` | 500 | 29 |
-| `topup_2000` | 2 000 | 79 |
-| `topup_10000` | 10 000 | 249 |
+Annual billing = 10 × monthly, paid once upfront; credits still arrive month by month.
+Packs and full details: [`docs/credits.md`](../docs/credits.md).
 
 Refills are **lazy**. `maybe_refill_plan()` runs on `/credits/me`, `/credits/ledger` and every `debit()`. There is no scheduler.
 

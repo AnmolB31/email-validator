@@ -58,6 +58,7 @@ export function AdminUserManageModal({ user, onClose, onUpdated, onDeleted }: Pr
   const [packs, setPacks] = useState<CreditPack[]>([]);
   const [planId, setPlanId] = useState<PlanId>((user.plan as PlanId) || "starter");
   const [grantOnAssign, setGrantOnAssign] = useState(true);
+  const [billing, setBilling] = useState<"monthly" | "annual">("monthly");
   const [packId, setPackId] = useState("topup_1500");
   const [amount, setAmount] = useState("100");
   const [note, setNote] = useState("Admin top-up");
@@ -224,6 +225,7 @@ export function AdminUserManageModal({ user, onClose, onUpdated, onDeleted }: Pr
         user_id: user.id,
         plan_id: planId,
         grant_credits: grantOnAssign,
+        billing,
       });
       setBalance(res.balance);
       setPlan(res.plan || planId);
@@ -503,8 +505,28 @@ export function AdminUserManageModal({ user, onClose, onUpdated, onDeleted }: Pr
 
                 <section className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="section-title">Assign monthly plan</h3>
-                    <CurrencySelect compact />
+                    <h3 className="section-title">Assign plan</h3>
+                    <div className="flex items-center gap-2">
+                      <div role="group" aria-label="Billing period" className="inline-flex border border-[var(--line)] p-0.5">
+                        {(["monthly", "annual"] as const).map((b) => (
+                          <button
+                            key={b}
+                            type="button"
+                            aria-pressed={billing === b}
+                            onClick={() => setBilling(b)}
+                            className={[
+                              "px-2.5 py-1 text-xs font-semibold capitalize transition",
+                              billing === b
+                                ? "bg-[var(--accent-soft)] text-[var(--accent-dark)]"
+                                : "text-[var(--ink-mute)] hover:text-[var(--ink)]",
+                            ].join(" ")}
+                          >
+                            {b}
+                          </button>
+                        ))}
+                      </div>
+                      <CurrencySelect compact />
+                    </div>
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {plans.map((p) => (
@@ -522,7 +544,9 @@ export function AdminUserManageModal({ user, onClose, onUpdated, onDeleted }: Pr
                         <div className="flex items-baseline justify-between gap-2">
                           <span className="font-semibold">{p.name}</span>
                           <span className="text-sm text-[var(--ink-mute)]">
-                            {formatFromUsd(p.price_usd ?? 0)}/mo
+                            {billing === "annual" && p.price_usd
+                              ? `${formatFromUsd(p.annual_price_usd ?? p.price_usd * 10)}/yr`
+                              : `${formatFromUsd(p.price_usd ?? 0)}/mo`}
                           </span>
                         </div>
                         <p className="mt-1 text-xs text-[var(--ink-mute)]">
@@ -539,6 +563,12 @@ export function AdminUserManageModal({ user, onClose, onUpdated, onDeleted }: Pr
                     />
                     Grant this month&apos;s credits now
                   </label>
+                  {billing === "annual" ? (
+                    <p className="text-xs text-[var(--ink-mute)]">
+                      Annual: 10 × the monthly price, billed once upfront. Credits are still added month by
+                      month.
+                    </p>
+                  ) : null}
                   <button
                     type="button"
                     className="btn-primary"
