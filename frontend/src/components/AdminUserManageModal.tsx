@@ -563,6 +563,12 @@ export function AdminUserManageModal({ user, onClose, onUpdated, onDeleted }: Pr
                     />
                     Grant this month&apos;s credits now
                   </label>
+                  {planId === "free" && plan !== "free" ? (
+                    <p className="text-xs text-[var(--ink-mute)]">
+                      Moving to Free cancels the paid plan: unused plan credits stay usable for 90 days, pack
+                      credits never expire.
+                    </p>
+                  ) : null}
                   {billing === "annual" ? (
                     <p className="text-xs text-[var(--ink-mute)]">
                       Annual: 10 × the monthly price, billed once upfront. Credits are still added month by

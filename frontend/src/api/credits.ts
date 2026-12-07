@@ -53,6 +53,9 @@ export type CreditsMe = {
   plan: PlanId;
   plan_period_start: string | null;
   plan_period_days: number;
+  /** Subscription credits inside balance; expire only after a cancellation */
+  plan_credits?: number;
+  plan_credits_expire_at?: string | null;
   refund_unknown: boolean;
   prices: Record<string, number>;
   packs: CreditPack[];

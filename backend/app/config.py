@@ -191,6 +191,8 @@ class Settings(BaseSettings):
     # Shown on the "Enterprise: Contact us" pricing card (optional)
     sales_contact_email: str = ""
     plan_period_days: int = 30
+    # Subscription credits stay usable this long after a paid plan is cancelled
+    plan_cancel_grace_days: int = 90
     # Fair billing: do not keep charges for inconclusive verify results
     credit_refund_unknown: bool = True
     credit_cost_verify: int = 1

@@ -112,7 +112,7 @@ export function PricingPlans({
     {
       key: "plans",
       kind: "Subscription",
-      title: "Monthly plans",
+      title: billing === "yearly" ? "Annual plans" : "Monthly plans",
       summary: "A set number of credits every month, at the lowest cost per check.",
       facts: [
         `${plans.length} plans, up to ${maxPlanCredits.toLocaleString()} credits a month`,
@@ -215,12 +215,14 @@ export function PricingPlans({
           <section className="space-y-5">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
-                <h2 className="font-display text-2xl font-bold tracking-tight">Monthly plans</h2>
+                <h2 className="font-display text-2xl font-bold tracking-tight">
+                  {billing === "yearly" ? "Annual plans" : "Monthly plans"}
+                </h2>
                 <p className="mt-1 max-w-xl text-sm text-[var(--ink-mute)]">
                   {billingNote ||
                     (billing === "yearly"
                       ? "Annual plans are paid once a year, upfront, for 10 × the monthly price. Credits are still added month by month."
-                      : "Credits refill every month. Unknown verifications are not charged.")}
+                      : "Credits refill every month and unused credits roll over while your plan is active.")}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
@@ -355,6 +357,11 @@ export function PricingPlans({
                 );
               })}
             </div>
+            <p className="text-center text-xs text-[var(--ink-mute)]">
+              <span className="font-semibold text-[var(--ink-soft)]">Credit rules:</span> unknown results and
+              duplicate emails are free · unused plan credits roll over while your plan is active (and stay 90
+              days after you cancel) · pack credits never expire.
+            </p>
 
             {enterprise ? (
               <div className="card grid overflow-hidden !border-[var(--accent)] md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">

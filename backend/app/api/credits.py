@@ -81,6 +81,8 @@ def credits_me(
         plan=plan,  # type: ignore[arg-type]
         plan_period_start=user.plan_period_start,
         plan_period_days=settings.plan_period_days,
+        plan_credits=wallet.plan_balance,
+        plan_credits_expire_at=wallet.plan_expires_at,
         refund_unknown=settings.credit_refund_unknown,
         prices=pricing_catalog(),
         packs=packs,

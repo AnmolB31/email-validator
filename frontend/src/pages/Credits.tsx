@@ -9,7 +9,7 @@ import { useCredits } from "../credits/CreditsContext";
 import { useCurrency } from "../currency/CurrencyContext";
 
 export function CreditsPage() {
-  const { balance, plan, plans, refresh, outOfCredits } = useCredits();
+  const { balance, plan, plans, refresh, outOfCredits, planCredits, planCreditsExpireAt } = useCredits();
   const { formatFromUsd } = useCurrency();
   const [items, setItems] = useState<CreditLedgerItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -63,6 +63,13 @@ export function CreditsPage() {
       />
 
       {error ? <p className="alert alert-error">{error}</p> : null}
+      {planCreditsExpireAt && planCredits > 0 ? (
+        <div className="alert">
+          Your plan was cancelled. {planCredits.toLocaleString()} unused plan credit(s) stay usable until{" "}
+          {new Date(planCreditsExpireAt).toLocaleDateString(undefined, { dateStyle: "medium" })}. Pack credits never
+          expire.
+        </div>
+      ) : null}
       {outOfCredits ? (
         <div className="alert alert-error">
           You are out of credits. Paid actions are paused — ask your provider for a plan or pack.

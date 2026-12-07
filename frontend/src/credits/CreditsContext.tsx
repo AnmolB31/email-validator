@@ -21,6 +21,8 @@ type CreditsContextValue = {
   serviceGrants: Record<string, boolean>;
   serviceCatalog: CreditsMe["service_catalog"];
   refundUnknown: boolean;
+  planCredits: number;
+  planCreditsExpireAt: string | null;
   loading: boolean;
   refresh: () => Promise<void>;
   outOfCredits: boolean;
@@ -81,6 +83,8 @@ export function CreditsProvider({ children }: { children: ReactNode }) {
       serviceGrants: data?.service_grants ?? {},
       serviceCatalog: data?.service_catalog ?? [],
       refundUnknown: data?.refund_unknown ?? true,
+      planCredits: data?.plan_credits ?? 0,
+      planCreditsExpireAt: data?.plan_credits_expire_at ?? null,
       loading: (loading || (user != null && attemptedFor !== user)) && data == null,
       refresh,
       outOfCredits: data != null && data.balance <= 0,

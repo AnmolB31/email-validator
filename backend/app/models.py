@@ -166,6 +166,16 @@ class CreditWallet(Base):
         primary_key=True,
     )
     balance: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Subscription (paid plan) credits inside `balance`. They are spent first, roll over
+    # while the plan is active, and expire PLAN_CANCEL_GRACE_DAYS after a cancellation.
+    # The rest of the balance (packs, grants, refunds of it) never expires.
+    plan_balance: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    # Subscription credits spent and not refunded yet: a refund goes back to plan_balance up to this
+    plan_refundable: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    # Set when a paid plan is cancelled (moved to Free); cleared when a paid plan is assigned
+    plan_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=_utcnow,

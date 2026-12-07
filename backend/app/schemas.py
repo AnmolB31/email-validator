@@ -252,6 +252,9 @@ class CreditsMeResponse(BaseModel):
     plan: PlanLiteral
     plan_period_start: datetime | None = None
     plan_period_days: int
+    # Subscription credits inside `balance`, and when they expire (only after a cancellation)
+    plan_credits: int = 0
+    plan_credits_expire_at: datetime | None = None
     refund_unknown: bool
     prices: dict[str, int]
     packs: list[CreditPackInfo]

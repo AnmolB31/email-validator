@@ -29,6 +29,23 @@ plans still receive their credits month by month. Admins pick Monthly or Annual 
 a plan (`billing` on `POST /api/v1/admin/credits/assign-plan`); an annual assignment is recorded
 in the ledger as e.g. "Plan assign: Starter (annual, $239.90 billed upfront)".
 
+## Credit rules (every plan)
+
+1. **Unknown results and duplicates are free.** A check that returns `unknown` is refunded
+   automatically (single, batch, bulk and scoring; `CREDIT_REFUND_UNKNOWN`). Batch and bulk lists are
+   de-duplicated (case-insensitive) before charging.
+2. **Subscription credits roll over while the plan is active.** Refills add to the balance. The
+   wallet tracks the subscription part (`credit_wallets.plan_balance`), which is spent first. When a
+   paid plan is cancelled (moved to Free), those credits stay usable for `PLAN_CANCEL_GRACE_DAYS`
+   (90) days (`plan_expires_at`), then the unused ones are removed with a `plan_expiry` ledger row.
+   Assigning a paid plan again within the 90 days keeps them. Switching between paid plans is not a
+   cancellation. Refunds return subscription credits to the subscription part, never more than
+   were spent (`plan_refundable`).
+3. **Pack credits never expire.** Packs, admin grants and credits from before migration 0009 are
+   never removed.
+
+`GET /api/v1/credits/me` returns `plan_credits` and `plan_credits_expire_at`.
+
 **Free plan:** on the 1st of each month (UTC) the balance is topped back up to 250. Unused free
 credits do not roll over; credits above 250 (packs, grants) are kept. Free bulk files are limited
 to `FREE_BULK_MAX_ROWS` (1,000) rows. Credits can only be used after the email address is verified
@@ -80,4 +97,4 @@ Prices are stored and billed in USD only. Other currencies are display conversio
 live rate, shown with "≈". Prices always start in USD; a currency picked in the selector applies
 for that visit only (a reload starts in USD again). The last live rates are cached in the browser.
 
-Env knobs: `WELCOME_CREDITS`, `FREE_BULK_MAX_ROWS`, `SEED_ADMIN_CREDITS`, `PLAN_*_CREDITS`, `PLAN_PERIOD_DAYS`, `CREDIT_COST_*`, `CREDIT_REFUND_UNKNOWN`.
+Env knobs: `WELCOME_CREDITS`, `FREE_BULK_MAX_ROWS`, `PLAN_CANCEL_GRACE_DAYS`, `SEED_ADMIN_CREDITS`, `PLAN_*_CREDITS`, `PLAN_PERIOD_DAYS`, `CREDIT_COST_*`, `CREDIT_REFUND_UNKNOWN`.

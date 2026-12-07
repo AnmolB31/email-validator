@@ -650,6 +650,8 @@ Implemented in `services/credits.py`. There is no payment integration yet: admin
 | scale | 2 250 000 | 899 | ✓ |
 
 Annual billing = 10 × monthly, paid once upfront; credits still arrive month by month.
+Unused plan credits roll over while the plan is active and stay 90 days after a cancellation
+(`PLAN_CANCEL_GRACE_DAYS`); pack credits never expire.
 Packs and full details: [`docs/credits.md`](../docs/credits.md).
 
 Refills are **lazy**. `maybe_refill_plan()` runs on `/credits/me`, `/credits/ledger` and every `debit()`. There is no scheduler.

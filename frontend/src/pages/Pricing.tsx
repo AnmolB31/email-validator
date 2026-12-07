@@ -135,7 +135,11 @@ export function PricingPage() {
             ],
             [
               "Can I have a plan and packs at the same time?",
-              "Yes. Both add credits to the same wallet, and a plan refill adds to your balance instead of replacing it.",
+              "Yes. Both add credits to the same wallet, and a plan refill adds to your balance instead of replacing it. Plan credits are used first, so your pack credits last longest.",
+            ],
+            [
+              "Do unused credits roll over?",
+              "Yes. Unused plan credits carry over to the next month for as long as your plan is active. If you cancel, they stay usable for 90 days. Pack credits never expire.",
             ],
             [
               "How does annual billing work?",

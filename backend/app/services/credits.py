@@ -318,6 +318,10 @@ def debit(
         )
 
     wallet.balance -= cost
+    # Subscription credits are used first (they are the only ones that can expire)
+    from_plan = min(cost, wallet.plan_balance)
+    wallet.plan_balance -= from_plan
+    wallet.plan_refundable += from_plan
     wallet.updated_at = datetime.now(timezone.utc)
     db.add(
         CreditLedger(
@@ -342,7 +346,9 @@ def credit(
     reason: str,
     service_key: str = "grant",
     ref_id: str | None = None,
+    plan_credits: bool = False,
 ) -> int:
+    """Add credits. ``plan_credits`` marks a paid plan's allotment (subscription credits)."""
     if amount <= 0:
         raise HTTPException(status_code=400, detail="Grant amount must be positive")
 
@@ -364,6 +370,13 @@ def credit(
     assert wallet is not None
 
     wallet.balance += amount
+    if plan_credits:
+        wallet.plan_balance += amount
+    elif service_key.startswith("refund"):
+        # A refund returns subscription credits to the subscription part, never more than were spent
+        back = min(amount, wallet.plan_refundable)
+        wallet.plan_balance += back
+        wallet.plan_refundable -= back
     wallet.updated_at = datetime.now(timezone.utc)
     db.add(
         CreditLedger(
@@ -464,6 +477,51 @@ def _period_elapsed(user: User, *, now: datetime | None = None) -> bool:
     return now >= start + timedelta(days=settings.plan_period_days)
 
 
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _expire_cancelled_plan_credits(db: Session, user: User) -> None:
+    """Remove unused subscription credits once the grace period after a cancellation ends.
+
+    Pack and granted credits are not touched: they never expire.
+    """
+    wallet = db.query(CreditWallet).filter(CreditWallet.user_id == user.id).first()
+    now = datetime.now(timezone.utc)
+    if wallet is None or wallet.plan_expires_at is None or now < _aware(wallet.plan_expires_at):
+        return
+    wallet = (
+        db.query(CreditWallet)
+        .filter(CreditWallet.user_id == user.id)
+        .with_for_update()
+        .populate_existing()
+        .first()
+    )
+    if wallet is None or wallet.plan_expires_at is None:  # another request just did it
+        return
+    amount = min(wallet.plan_balance, wallet.balance)
+    wallet.plan_balance = 0
+    wallet.plan_refundable = 0
+    wallet.plan_expires_at = None
+    if amount > 0:
+        wallet.balance -= amount
+        wallet.updated_at = now
+        db.add(
+            CreditLedger(
+                user_id=user.id,
+                delta=-amount,
+                balance_after=wallet.balance,
+                reason=(
+                    f"Expired: {amount:,} unused subscription credit(s), "
+                    f"{get_settings().plan_cancel_grace_days} days after the plan was cancelled"
+                ),
+                service_key="plan_expiry",
+                ref_id=None,
+            )
+        )
+    db.commit()
+
+
 def _reset_free_credits(db: Session, user: User) -> int | None:
     """Free plan: back up to the monthly allotment on the 1st of each month (UTC).
 
@@ -493,8 +551,11 @@ def maybe_refill_plan(db: Session, user: User) -> int | None:
 
     Free resets to its allotment on the 1st of each month (see _reset_free_credits).
     Starter+ add a full allotment every PLAN_PERIOD_DAYS (also for annual billing:
-    annual plans are paid upfront, but credits still arrive month by month).
+    annual plans are paid upfront, but credits still arrive month by month); unused
+    subscription credits roll over. After a cancellation they expire once the grace
+    period ends (see _expire_cancelled_plan_credits).
     """
+    _expire_cancelled_plan_credits(db, user)
     plan_id = (user.plan or "free").lower()
     if plan_id == "free":
         return _reset_free_credits(db, user)
@@ -516,6 +577,7 @@ def maybe_refill_plan(db: Session, user: User) -> int | None:
         reason=f"Monthly refill: {catalog['name']}",
         service_key="plan_refill",
         ref_id=plan_id,
+        plan_credits=True,
     )
 
 
@@ -536,12 +598,19 @@ def assign_plan(
 
     plan = catalog[plan_id]
     now = datetime.now(timezone.utc)
+    previous = (user.plan or "free").lower()
     user.plan = plan_id
     user.plan_period_start = now
     db.add(user)
     db.flush()
 
-    balance = get_or_create_wallet(db, user.id).balance
+    wallet = get_or_create_wallet(db, user.id)
+    if plan_id != "free":
+        wallet.plan_expires_at = None  # active plan: subscription credits keep rolling over
+    elif previous != "free" and wallet.plan_expires_at is None:
+        # Cancelled: unused subscription credits stay usable for the grace period
+        wallet.plan_expires_at = now + timedelta(days=get_settings().plan_cancel_grace_days)
+    balance = wallet.balance
     db.commit()
 
     if grant_credits:
@@ -554,6 +623,7 @@ def assign_plan(
             reason=f"Plan assign: {plan['name']}{billing_label(plan_id, billing)}{who}",
             service_key="plan_assign",
             ref_id=plan_id,
+            plan_credits=plan_id != "free",
         )
     else:
         db.refresh(user)
