@@ -36,8 +36,8 @@ in the ledger as e.g. "Plan assign: Starter (annual, $239.90 billed upfront)".
    de-duplicated (case-insensitive) before charging.
 2. **Subscription credits roll over while the plan is active.** Refills add to the balance. The
    wallet tracks the subscription part (`credit_wallets.plan_balance`), which is spent first. When a
-   paid plan is cancelled (moved to Free), those credits stay usable for `PLAN_CANCEL_GRACE_DAYS`
-   (90) days (`plan_expires_at`), then the unused ones are removed with a `plan_expiry` ledger row.
+   paid plan is cancelled (moved to Free, `users.plan_cancelled_at`), those credits stay usable for
+   `PLAN_CANCEL_GRACE_DAYS` (90) days, then the unused ones are removed with a `plan_expiry` ledger row.
    Assigning a paid plan again within the 90 days keeps them. Switching between paid plans is not a
    cancellation. Refunds return subscription credits to the subscription part, never more than
    were spent (`plan_refundable`).
@@ -97,4 +97,23 @@ Prices are stored and billed in USD only. Other currencies are display conversio
 live rate, shown with "≈". Prices always start in USD; a currency picked in the selector applies
 for that visit only (a reload starts in USD again). The last live rates are cached in the browser.
 
-Env knobs: `WELCOME_CREDITS`, `FREE_BULK_MAX_ROWS`, `PLAN_CANCEL_GRACE_DAYS`, `SEED_ADMIN_CREDITS`, `PLAN_*_CREDITS`, `PLAN_PERIOD_DAYS`, `CREDIT_COST_*`, `CREDIT_REFUND_UNKNOWN`.
+## Revenue (Admin → Analytics)
+
+All amounts are USD (the page converts them with the currency selector). Rates cover the last 30 days.
+
+| Metric | How it is computed |
+|--------|--------------------|
+| MRR / ARR | Sum over paying customers of the monthly price (annual plans: annual price ÷ 12); ARR = MRR × 12 |
+| Paying customers | Customers on a paid plan |
+| Avg revenue / customer | MRR ÷ paying customers |
+| Churn | Customers paying at the window start who cancelled or were deleted in it ÷ those customers |
+| Free → paid | Customers on Free during the window who started a paid plan in it ÷ those customers |
+| Unused prepaid | Credits held by customers on a paid plan, in a cancellation grace period, or who bought a pack |
+| Cost / 1,000 checks | `MONTHLY_INFRA_COST_USD` ÷ checks performed × 1,000, next to the lowest price per 1,000 |
+
+Plan history lives on `users`: `plan_billing` (monthly/annual), `paid_since` (start of the
+current subscription) and `plan_cancelled_at`. They are set when an admin assigns a plan, so
+churn and conversion count from migration 0010 on. Checks performed = credits used, minus
+refunds for work that never ran (refunded unknown results still count: the check ran).
+
+Env knobs: `WELCOME_CREDITS`, `MONTHLY_INFRA_COST_USD`, `FREE_BULK_MAX_ROWS`, `PLAN_CANCEL_GRACE_DAYS`, `SEED_ADMIN_CREDITS`, `PLAN_*_CREDITS`, `PLAN_PERIOD_DAYS`, `CREDIT_COST_*`, `CREDIT_REFUND_UNKNOWN`.

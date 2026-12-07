@@ -193,6 +193,8 @@ class Settings(BaseSettings):
     plan_period_days: int = 30
     # Subscription credits stay usable this long after a paid plan is cancelled
     plan_cancel_grace_days: int = 90
+    # Monthly running cost (hosting, DNS, mail...) for "cost per 1,000 checks" in Analytics; 0 = not set
+    monthly_infra_cost_usd: float = 0.0
     # Fair billing: do not keep charges for inconclusive verify results
     credit_refund_unknown: bool = True
     credit_cost_verify: int = 1

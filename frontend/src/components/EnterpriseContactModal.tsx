@@ -5,10 +5,15 @@ import { Modal } from "./Modal";
 
 const MESSAGE_MAX = 2000;
 
-type Props = { open: boolean; onClose: () => void };
+type Props = {
+  open: boolean;
+  onClose: () => void;
+  /** A plan chosen on the pricing page, e.g. "Growth plan (billed annually)"; omit for Enterprise */
+  plan?: string;
+};
 
-/** "Contact team" form for the Enterprise offer on the pricing page. */
-export function EnterpriseContactModal({ open, onClose }: Props) {
+/** "Contact team" form for the Enterprise offer, or to ask for a plan, on the pricing page. */
+export function EnterpriseContactModal({ open, onClose, plan }: Props) {
   const { user } = useAuth();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -25,11 +30,11 @@ export function EnterpriseContactModal({ open, onClose }: Props) {
     setName(user?.full_name ?? "");
     setEmail(user?.email ?? "");
     setCompany("");
-    setVolume("");
-    setMessage("");
+    setVolume(plan ? "not_sure" : "");
+    setMessage(plan ? `I'd like the ${plan}.` : "");
     setError(null);
     setSent(false);
-  }, [open, user]);
+  }, [open, user, plan]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -51,7 +56,7 @@ export function EnterpriseContactModal({ open, onClose }: Props) {
       open={open}
       onClose={onClose}
       closeDisabled={busy}
-      title={sent ? "Request sent" : "Contact our team"}
+      title={sent ? "Request sent" : plan ? `Choose the ${plan}` : "Contact our team"}
       footer={
         sent ? (
           <div key="sent" className="flex justify-end">
@@ -81,14 +86,16 @@ export function EnterpriseContactModal({ open, onClose }: Props) {
           </span>
           <p className="mt-4 font-semibold">Thanks, {name.split(" ")[0] || "there"}!</p>
           <p className="mx-auto mt-1 max-w-sm text-sm text-[var(--ink-mute)]">
-            Our team will contact you at <span className="font-medium text-[var(--ink)]">{email}</span> with
-            pricing for {company}.
+            Our team will contact you at <span className="font-medium text-[var(--ink)]">{email}</span>{" "}
+            {plan ? `to set up the ${plan}.` : `with pricing for ${company}.`}
           </p>
         </div>
       ) : (
         <form id="enterprise-contact-form" className="grid gap-4 sm:grid-cols-2" onSubmit={onSubmit}>
           <p className="text-sm text-[var(--ink-mute)] sm:col-span-2">
-            Tell us about your volume and we&apos;ll prepare custom Enterprise pricing for you.
+            {plan
+              ? `Send this request and our team will move your account to the ${plan}.`
+              : "Tell us about your volume and we'll prepare custom Enterprise pricing for you."}
           </p>
           {error ? <p className="alert alert-error sm:col-span-2">{error}</p> : null}
           <label className="block space-y-1.5">
@@ -125,24 +132,26 @@ export function EnterpriseContactModal({ open, onClose }: Props) {
               autoComplete="organization"
             />
           </label>
-          <label className="block space-y-1.5">
-            <span className="field-label">Monthly volume</span>
-            <select
-              className="input"
-              value={volume}
-              onChange={(e) => setVolume(e.target.value as EnterpriseVolume)}
-              required
-            >
-              <option value="" disabled>
-                Select…
-              </option>
-              {ENTERPRISE_VOLUMES.map((v) => (
-                <option key={v.value} value={v.value}>
-                  {v.label}
+          {plan ? null : (
+            <label className="block space-y-1.5">
+              <span className="field-label">Monthly volume</span>
+              <select
+                className="input"
+                value={volume}
+                onChange={(e) => setVolume(e.target.value as EnterpriseVolume)}
+                required
+              >
+                <option value="" disabled>
+                  Select…
                 </option>
-              ))}
-            </select>
-          </label>
+                {ENTERPRISE_VOLUMES.map((v) => (
+                  <option key={v.value} value={v.value}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="block space-y-1.5 sm:col-span-2">
             <span className="field-label">
               What do you need? <span className="font-normal normal-case text-[var(--ink-mute)]">(optional)</span>

@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app.database as database
-from app.models import CreditLedger, CreditWallet
+from app.models import CreditLedger, User
 from app.services.validator import ValidationResult
 from tests.test_credits import _register, app  # noqa: F401  (shared test database setup)
 
@@ -57,21 +57,25 @@ def _pack(client, admin, uid):
     assert res.status_code == 200, res.text
 
 
-def _wallet(uid: int) -> CreditWallet:
+def _user(uid: int) -> User:
     db = database.SessionLocal()
     try:
-        return db.get(CreditWallet, uid)
+        return db.get(User, uid)
     finally:
         db.close()
 
 
-def _update_wallet(uid: int, **values) -> None:
+def _update_user(uid: int, **values) -> None:
     db = database.SessionLocal()
-    wallet = db.get(CreditWallet, uid)
+    user = db.get(User, uid)
     for key, value in values.items():
-        setattr(wallet, key, value)
+        setattr(user, key, value)
     db.commit()
     db.close()
+
+
+def _days_ago(days: float) -> datetime:
+    return datetime.now(timezone.utc) - timedelta(days=days)
 
 
 def _unknown_result(email: str) -> ValidationResult:
@@ -168,12 +172,7 @@ def test_subscription_credits_are_spent_first_and_roll_over(client: TestClient, 
     assert (me["balance"], me["plan_credits"]) == (start + PACK + STARTER - 1, STARTER - 1)
 
     # Next month: unused credits stay and the new allotment is added on top
-    db = database.SessionLocal()
-    from app.models import User
-
-    db.get(User, uid).plan_period_start = datetime.now(timezone.utc) - timedelta(days=31)
-    db.commit()
-    db.close()
+    _update_user(uid, plan_period_start=_days_ago(31))
     me = _me(client, headers)
     assert me["balance"] == start + PACK + 2 * STARTER - 1
     assert me["plan_credits"] == 2 * STARTER - 1
@@ -201,7 +200,7 @@ def test_cancelled_plan_keeps_credits_for_90_days_then_expires_them(client: Test
     assert client.post("/api/v1/verify", headers=headers, json={"email": "bad"}).status_code == 200
 
     # Day 91: only the unused subscription credits go; pack (and welcome) credits stay
-    _update_wallet(uid, plan_expires_at=datetime.now(timezone.utc) - timedelta(seconds=1))
+    _update_user(uid, plan_cancelled_at=_days_ago(90.01))
     me = _me(client, headers)
     assert me["balance"] == start + PACK
     assert me["plan_credits"] == 0
@@ -229,7 +228,7 @@ def test_resubscribing_within_90_days_keeps_credits(client: TestClient, admin):
     me = _me(client, headers)
     assert me["plan_credits_expire_at"] is None
     assert me["plan_credits"] == STARTER + 150_000
-    assert _wallet(uid).plan_expires_at is None
+    assert _user(uid).plan_cancelled_at is None
 
 
 def test_changing_between_paid_plans_is_not_a_cancellation(client: TestClient, admin):
@@ -252,8 +251,8 @@ def test_pack_credits_never_expire(client: TestClient, admin):
     uid = _uid(client, headers)
     _pack(client, admin, uid)
     assert _me(client, headers)["plan_credits"] == 0
-    # Even an expiry date in the past removes nothing when there are no subscription credits
-    _update_wallet(uid, plan_expires_at=datetime.now(timezone.utc) - timedelta(days=1))
+    # Even a cancellation long ago removes nothing when there are no subscription credits
+    _update_user(uid, plan_cancelled_at=_days_ago(365))
     assert _me(client, headers)["balance"] == start + PACK
 
 

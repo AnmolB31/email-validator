@@ -204,6 +204,7 @@ All settings come from environment variables (or `backend/.env`), parsed by `Set
 |---|---|---|
 | `BULK_MAX_ROWS` / `BULK_MAX_FILE_MB` | 50 000 / 25 | Upload limits |
 | `FREE_BULK_MAX_ROWS` | 1 000 | Rows per bulk file on the Free plan |
+| `MONTHLY_INFRA_COST_USD` | 0 (not set) | Monthly running cost, for "Cost / 1,000 checks" in Analytics |
 | `BULK_DNS_CONCURRENCY` | 64 | Parallel DNS lookups (one per unique domain) |
 | `BULK_SMTP_CONCURRENCY` | 128 | Parallel SMTP sessions overall |
 | `BULK_SMTP_SESSIONS_PER_DOMAIN` | 3 | |

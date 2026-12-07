@@ -23,8 +23,8 @@ type Props = {
   selectedPlanId?: string;
   selectedPackId?: string;
   showCurrencySelect?: boolean;
-  /** Opens the "Contact team" form; without it the Enterprise row falls back to email */
-  onContactSales?: () => void;
+  /** Opens the "Contact team" form, for Enterprise or for a chosen plan; without it the Enterprise row falls back to email */
+  onContactSales?: (plan?: string) => void;
 };
 
 const ANNUAL_MONTHS = 10;
@@ -348,6 +348,20 @@ export function PricingPlans({
                       >
                         {selected ? "Selected" : `Assign ${plan.name}`}
                       </button>
+                    ) : !active && onContactSales ? (
+                      <button
+                        type="button"
+                        className={
+                          plan.popular ? "btn-primary mt-5 w-full justify-center" : "btn-secondary mt-5 w-full justify-center"
+                        }
+                        onClick={() =>
+                          onContactSales(
+                            `${plan.name} plan${price === 0 ? "" : billing === "yearly" ? " (billed annually)" : " (billed monthly)"}`,
+                          )
+                        }
+                      >
+                        Choose plan
+                      </button>
                     ) : (
                       <p className="mt-5 border-t border-[var(--line)] pt-3 text-center text-xs text-[var(--ink-mute)]">
                         {active ? "Your active plan" : "Assigned by your provider"}
@@ -387,7 +401,7 @@ export function PricingPlans({
                     <p className="mt-1 text-sm text-[var(--ink-soft)]">Tailored to your monthly volume</p>
                   </div>
                   {onContactSales ? (
-                    <button type="button" className="btn-primary w-full justify-center" onClick={onContactSales}>
+                    <button type="button" className="btn-primary w-full justify-center" onClick={() => onContactSales()}>
                       Contact team
                     </button>
                   ) : enterprise.contact_email ? (

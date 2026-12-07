@@ -23,6 +23,7 @@ from app.schemas import (
     EnterpriseInquiryListResponse,
     AdminAnalyticsInsight,
     AdminAnalyticsResponse,
+    AdminRevenue,
     AdminAssignPlanRequest,
     AdminCreateUserRequest,
     AdminCreditGrantRequest,
@@ -57,6 +58,7 @@ from app.services.credits import (
 )
 from app.services.security import hash_password
 from app.services.service_access import SERVICE_CATALOG, get_user_grants, set_user_grants
+from app.services.revenue import revenue_metrics
 from app.services.user_deletion import (
     archive_and_delete_user,
     deleted_user_to_public,
@@ -817,6 +819,7 @@ def admin_analytics(
         top_services=top_services,
         recent_deletions=recent_deletions,
         insights=insights,
+        revenue=AdminRevenue(**revenue_metrics(db, now)),
     )
 
 

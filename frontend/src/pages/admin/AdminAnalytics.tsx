@@ -16,9 +16,16 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { fetchAdminAnalytics, type AdminAnalytics, type AdminAnalyticsInsight } from "../../api/auth";
+import {
+  fetchAdminAnalytics,
+  type AdminAnalytics,
+  type AdminAnalyticsInsight,
+  type AdminRevenue,
+} from "../../api/auth";
+import { CurrencySelect } from "../../components/CurrencySelect";
 import { KpiGrid, KpiTile } from "../../components/KpiTile";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
+import { useCurrency } from "../../currency/CurrencyContext";
 
 const STATUS_COLORS: Record<string, string> = {
   valid: "#059669",
@@ -41,6 +48,70 @@ function insightTone(severity: AdminAnalyticsInsight["severity"]) {
     default:
       return "border-l-[var(--accent)]";
   }
+}
+
+/** Money metrics next to the usage cards. Billed in USD; shown in the selected currency. */
+function RevenueKpis({ revenue: r }: { revenue: AdminRevenue }) {
+  const { formatFromUsd, currency } = useCurrency();
+  const money = (usd: number | null) => (usd == null ? "—" : formatFromUsd(usd));
+  const inUsd = (usd: number) =>
+    currency === "USD" ? null : `$${usd.toLocaleString("en-US", { maximumFractionDigits: 2 })} USD`;
+  const pct = (rate: number | null) => (rate == null ? "—" : `${rate}%`);
+  const period = `${r.window_days}d`;
+  const cost = r.cost_per_1000_checks_usd;
+
+  return (
+    <section aria-labelledby="revenue-title" className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="revenue-title" className="section-title">
+          Revenue
+          <span className="ml-2 font-normal normal-case tracking-normal text-[var(--ink-mute)]">
+            Billed in USD · rates over the last {r.window_days} days
+          </span>
+        </h2>
+        <CurrencySelect compact />
+      </div>
+      <KpiGrid cols={8}>
+        <KpiTile label="MRR" value={money(r.mrr_usd)} hint={inUsd(r.mrr_usd) ?? "Monthly recurring"} tone="accent" />
+        <KpiTile label="ARR" value={money(r.arr_usd)} hint={inUsd(r.arr_usd) ?? "MRR × 12"} />
+        <KpiTile label="Paying" value={r.paying_customers.toLocaleString()} hint="Customers" />
+        <KpiTile label="ARPC" value={money(r.arpc_usd)} hint="Per customer / mo" />
+        <KpiTile
+          label="Churn"
+          value={pct(r.churn_rate)}
+          hint={`${r.churned_customers} lost · ${period}`}
+          tone={r.churn_rate == null ? "neutral" : r.churn_rate <= 5 ? "good" : r.churn_rate <= 10 ? "warn" : "bad"}
+        />
+        <KpiTile
+          label="Free → paid"
+          value={pct(r.conversion_rate)}
+          hint={`${r.converted_customers} converted · ${period}`}
+        />
+        <KpiTile
+          label="Prepaid"
+          value={r.unused_prepaid_credits.toLocaleString()}
+          hint="Unused credits"
+        />
+        <KpiTile
+          label="Cost / 1k"
+          value={cost == null ? "—" : formatFromUsd(cost, { forceDecimals: 2 })}
+          hint={
+            r.monthly_cost_usd == null
+              ? "Cost not set"
+              : r.checks === 0
+                ? `No checks · ${period}`
+                : `Price from ${formatFromUsd(r.lowest_price_per_1000_usd, { forceDecimals: 2 })}`
+          }
+          tone={cost == null ? "neutral" : cost < r.lowest_price_per_1000_usd ? "good" : "bad"}
+        />
+      </KpiGrid>
+      {r.monthly_cost_usd == null ? (
+        <p className="text-xs text-[var(--ink-mute)]">
+          Set MONTHLY_INFRA_COST_USD (your monthly running cost) on the server to see the cost per 1,000 checks.
+        </p>
+      ) : null}
+    </section>
+  );
 }
 
 function CollapsibleSection({
@@ -298,6 +369,8 @@ export function AdminAnalyticsPage() {
           hint={`Avg ${data.avg_credits_per_user}`}
         />
       </KpiGrid>
+
+      <RevenueKpis revenue={data.revenue} />
 
       <div className="space-y-2">
         <CollapsibleSection

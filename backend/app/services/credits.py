@@ -31,8 +31,8 @@ ANNUAL_MONTHS_CHARGED = 10
 
 # Rows of the "Compare plans" table (key, label), in display order
 PLAN_COMPARISON_ROWS = (
+    ("checks", "Syntax, domain/MX, mailbox (SMTP), disposable and role-based checks"),
     ("api", "REST API & API keys"),
-    ("fair_billing", "Unknown results never charged"),
     ("bulk", "Bulk CSV verification"),
     ("finder", "Email finder & scoring"),
     ("activity", "Activity likelihood"),
@@ -40,16 +40,18 @@ PLAN_COMPARISON_ROWS = (
     ("auto_refill", "Monthly auto-refill"),
     ("onboarding", "Dedicated onboarding"),
 )
-_BASE = ("api", "fair_billing")
-_STARTER = _BASE + ("bulk", "finder", "activity", "auto_refill")
-_GROWTH = _STARTER + ("full_suite",)
-_BUSINESS = _GROWTH + ("onboarding",)
+# Unknown results and duplicates are free on every plan: one rule, shown under the plans.
+# Email finder and activity data have real data costs, so they start at Growth;
+# dedicated onboarding is Enterprise only.
+_BASE = ("checks", "api")
+_STARTER = _BASE + ("bulk", "auto_refill")
+_GROWTH = _STARTER + ("finder", "activity", "full_suite")
 PLAN_INCLUDES = {
     "free": _BASE,
     "starter": _STARTER,
     "growth": _GROWTH,
-    "business": _BUSINESS,
-    "scale": _BUSINESS,
+    "business": _GROWTH,
+    "scale": _GROWTH,
 }
 PLAN_SUPPORT = {
     "free": "Community",
@@ -131,8 +133,7 @@ def plan_catalog() -> dict[str, dict]:
                 "Resets on the 1st of each month (no rollover)",
                 f"Bulk files up to {s.free_bulk_max_rows:,} rows",
                 "Single email verification",
-                "Basic services (as granted)",
-                "Fair billing — unknown results free",
+                "Syntax, domain/MX, mailbox (SMTP), disposable and role-based checks",
                 "Community support",
             ],
         },
@@ -146,8 +147,6 @@ def plan_catalog() -> dict[str, dict]:
             "features": [
                 f"{s.plan_starter_credits:,} credits / month",
                 "Bulk CSV verification",
-                "Email finder & scoring",
-                "Activity likelihood",
                 "Monthly auto-refill",
                 "Email support",
             ],
@@ -162,8 +161,9 @@ def plan_catalog() -> dict[str, dict]:
             "features": [
                 f"{s.plan_growth_credits:,} credits / month",
                 "Everything in Starter",
+                "Email finder & scoring",
+                "Activity likelihood",
                 "Full services suite access",
-                "Priority fair-billing refunds",
                 "Monthly auto-refill",
                 "Priority support",
             ],
@@ -178,7 +178,6 @@ def plan_catalog() -> dict[str, dict]:
             "features": [
                 f"{s.plan_business_credits:,} credits / month",
                 "Everything in Growth",
-                "Dedicated onboarding (POC)",
                 "Monthly auto-refill",
                 "Priority + SLA-style support",
             ],
@@ -216,6 +215,7 @@ def enterprise_offer() -> dict:
             f"Above {s.plan_scale_credits:,} credits / month",
             "Custom volume pricing",
             "Annual or monthly billing",
+            "Dedicated onboarding",
             "Dedicated support",
         ],
     }
@@ -481,14 +481,21 @@ def _aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
+def plan_credits_expire_at(user: User) -> datetime | None:
+    """When unused subscription credits expire: only after a paid plan was cancelled."""
+    if user.plan_cancelled_at is None:
+        return None
+    return _aware(user.plan_cancelled_at) + timedelta(days=get_settings().plan_cancel_grace_days)
+
+
 def _expire_cancelled_plan_credits(db: Session, user: User) -> None:
     """Remove unused subscription credits once the grace period after a cancellation ends.
 
     Pack and granted credits are not touched: they never expire.
     """
-    wallet = db.query(CreditWallet).filter(CreditWallet.user_id == user.id).first()
     now = datetime.now(timezone.utc)
-    if wallet is None or wallet.plan_expires_at is None or now < _aware(wallet.plan_expires_at):
+    expires = plan_credits_expire_at(user)
+    if expires is None or now < expires:
         return
     wallet = (
         db.query(CreditWallet)
@@ -497,12 +504,12 @@ def _expire_cancelled_plan_credits(db: Session, user: User) -> None:
         .populate_existing()
         .first()
     )
-    if wallet is None or wallet.plan_expires_at is None:  # another request just did it
-        return
+    if wallet is None or (wallet.plan_balance == 0 and wallet.plan_refundable == 0):
+        return  # nothing left (or another request just expired it)
     amount = min(wallet.plan_balance, wallet.balance)
     wallet.plan_balance = 0
+    # Later refunds of old subscription spending go to the never-expiring part
     wallet.plan_refundable = 0
-    wallet.plan_expires_at = None
     if amount > 0:
         wallet.balance -= amount
         wallet.updated_at = now
@@ -599,18 +606,19 @@ def assign_plan(
     plan = catalog[plan_id]
     now = datetime.now(timezone.utc)
     previous = (user.plan or "free").lower()
+    paid = plan_id != "free"
     user.plan = plan_id
     user.plan_period_start = now
+    user.plan_billing = billing if paid else "monthly"
+    if paid and previous == "free":
+        user.paid_since = now  # a new subscription; credits from an earlier one roll over
+        user.plan_cancelled_at = None
+    elif not paid and previous != "free":
+        user.plan_cancelled_at = now  # unused subscription credits stay for the grace period
     db.add(user)
     db.flush()
 
-    wallet = get_or_create_wallet(db, user.id)
-    if plan_id != "free":
-        wallet.plan_expires_at = None  # active plan: subscription credits keep rolling over
-    elif previous != "free" and wallet.plan_expires_at is None:
-        # Cancelled: unused subscription credits stay usable for the grace period
-        wallet.plan_expires_at = now + timedelta(days=get_settings().plan_cancel_grace_days)
-    balance = wallet.balance
+    balance = get_or_create_wallet(db, user.id).balance
     db.commit()
 
     if grant_credits:

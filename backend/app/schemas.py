@@ -317,6 +317,25 @@ class AdminDeleteUserResponse(BaseModel):
     deleted: DeletedUserPublic
 
 
+class AdminRevenue(BaseModel):
+    """Money metrics, in USD; rates cover the last `window_days` days."""
+
+    window_days: int
+    mrr_usd: float
+    arr_usd: float
+    paying_customers: int
+    arpc_usd: float | None
+    churned_customers: int
+    churn_rate: float | None
+    converted_customers: int
+    conversion_rate: float | None
+    unused_prepaid_credits: int
+    checks: int
+    monthly_cost_usd: float | None
+    cost_per_1000_checks_usd: float | None
+    lowest_price_per_1000_usd: float
+
+
 class AdminAnalyticsResponse(BaseModel):
     total_users: int
     end_users: int
@@ -346,6 +365,7 @@ class AdminAnalyticsResponse(BaseModel):
     top_services: list[dict[str, Any]]
     recent_deletions: list[DeletedUserPublic] = []
     insights: list[AdminAnalyticsInsight]
+    revenue: AdminRevenue
 
 
 class CreditLedgerItem(BaseModel):

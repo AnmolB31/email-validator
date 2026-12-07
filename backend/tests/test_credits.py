@@ -387,3 +387,22 @@ def test_plan_comparison_data(client: TestClient):
     assert "auto_refill" not in plans["free"]["includes"]
     assert all("auto_refill" in plans[p]["includes"] for p in order[1:])
     assert set(me["enterprise"]["includes"]) == set(keys)
+
+
+def test_plan_feature_lists(client: TestClient):
+    headers = _register(client, "planlists@example.com")
+    me = client.get("/api/v1/credits/me", headers=headers).json()
+    plans = {p["id"]: p for p in me["plans"]}
+    # Finder and activity data cost money to run: not on Free or Starter
+    for plan_id in ("free", "starter"):
+        assert not {"finder", "activity"} & set(plans[plan_id]["includes"]), plan_id
+    # Dedicated onboarding is Enterprise only
+    assert all("onboarding" not in p["includes"] for p in plans.values())
+    assert "onboarding" in me["enterprise"]["includes"]
+    assert "Dedicated onboarding" in me["enterprise"]["features"]
+    # The real checks are listed, and fair billing is one rule for everyone, not a plan feature
+    assert all("checks" in p["includes"] for p in plans.values())
+    text = " ".join(f for p in plans.values() for f in p["features"]).lower()
+    for gone in ("as granted", "fair billing", "fair-billing", "onboarding (poc)"):
+        assert gone not in text
+    assert "mailbox (smtp)" in " ".join(plans["free"]["features"]).lower()

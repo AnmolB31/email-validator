@@ -13,6 +13,7 @@ export function PricingPage() {
   const { currency } = useCurrency();
   const [loading, setLoading] = useState(true);
   const [contactOpen, setContactOpen] = useState(false);
+  const [contactPlan, setContactPlan] = useState<string | undefined>();
 
   useEffect(() => {
     let active = true;
@@ -82,9 +83,12 @@ export function PricingPage() {
         currentPlan={plan}
         mode="user"
         showCurrencySelect={false}
-        onContactSales={() => setContactOpen(true)}
+        onContactSales={(chosen) => {
+          setContactPlan(chosen);
+          setContactOpen(true);
+        }}
       />
-      <EnterpriseContactModal open={contactOpen} onClose={() => setContactOpen(false)} />
+      <EnterpriseContactModal open={contactOpen} plan={contactPlan} onClose={() => setContactOpen(false)} />
 
       <section className="card grid gap-8 p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         <div>
@@ -155,7 +159,7 @@ export function PricingPage() {
             ["What happens when I run out of credits?", "Paid services pause until your provider tops you up."],
             [
               "How do I get a plan or a pack?",
-              "Plans and packs are assigned by your account administrator. For more than the largest plan, ask about Enterprise pricing.",
+              "Press Choose plan on the plan you want and our team will set it up on your account. Packs are added by your account administrator. For more than the largest plan, ask about Enterprise pricing.",
             ],
           ].map(([q, a]) => (
             <details key={q} className="group px-5 py-4">

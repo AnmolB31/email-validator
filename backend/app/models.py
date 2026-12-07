@@ -58,6 +58,14 @@ class User(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    # "monthly" or "annual" (annual = 10 × monthly, paid once upfront)
+    plan_billing: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="monthly", server_default="monthly"
+    )
+    # Start of the current (or last) paid subscription; set when moving from Free to a paid plan
+    paid_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # When the paid plan was cancelled (moved to Free); cleared by a new paid plan
+    plan_cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # JSON object of service_id -> bool; null means all default-enabled
     service_grants: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -174,8 +182,6 @@ class CreditWallet(Base):
     plan_refundable: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
-    # Set when a paid plan is cancelled (moved to Free); cleared when a paid plan is assigned
-    plan_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=_utcnow,

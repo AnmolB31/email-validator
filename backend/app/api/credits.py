@@ -25,6 +25,7 @@ from app.services.credits import (
     maybe_refill_plan,
     pack_catalog,
     plan_catalog,
+    plan_credits_expire_at,
     pricing_catalog,
 )
 from app.services.enterprise import create_inquiry
@@ -82,7 +83,7 @@ def credits_me(
         plan_period_start=user.plan_period_start,
         plan_period_days=settings.plan_period_days,
         plan_credits=wallet.plan_balance,
-        plan_credits_expire_at=wallet.plan_expires_at,
+        plan_credits_expire_at=plan_credits_expire_at(user) if wallet.plan_balance else None,
         refund_unknown=settings.credit_refund_unknown,
         prices=pricing_catalog(),
         packs=packs,

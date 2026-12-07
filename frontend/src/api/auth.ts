@@ -223,6 +223,24 @@ export type AdminAnalyticsInsight = {
   detail: string;
 };
 
+/** Money metrics in USD; rates cover the last `window_days` days. */
+export type AdminRevenue = {
+  window_days: number;
+  mrr_usd: number;
+  arr_usd: number;
+  paying_customers: number;
+  arpc_usd: number | null;
+  churned_customers: number;
+  churn_rate: number | null;
+  converted_customers: number;
+  conversion_rate: number | null;
+  unused_prepaid_credits: number;
+  checks: number;
+  monthly_cost_usd: number | null;
+  cost_per_1000_checks_usd: number | null;
+  lowest_price_per_1000_usd: number;
+};
+
 export type AdminAnalytics = {
   total_users: number;
   end_users: number;
@@ -263,6 +281,7 @@ export type AdminAnalytics = {
   top_services: Array<{ service: string; count: number; credits?: number }>;
   recent_deletions: DeletedUser[];
   insights: AdminAnalyticsInsight[];
+  revenue: AdminRevenue;
 };
 
 export type AdminQueryResponse = {
