@@ -1,5 +1,7 @@
 import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { ErrorPage } from "./components/ErrorPage";
 import { LoadingSpinner } from "./components/LoadingSpinner";
 import { ProtectedRoute } from "./auth/ProtectedRoute";
 import { ServiceRoute } from "./auth/ServiceRoute";
@@ -38,7 +40,9 @@ const History = lazy(() => import("./pages/History").then((mod) => ({ default: m
 const BulkVerify = lazy(() => import("./pages/BulkVerify").then((mod) => ({ default: mod.BulkVerify })));
 
 export default function App() {
+  const { pathname } = useLocation();
   return (
+    <ErrorBoundary resetKey={pathname}>
     <Suspense
       fallback={
         <div className="p-8">
@@ -116,8 +120,19 @@ export default function App() {
         </Route>
       </Route>
 
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route
+        path="*"
+        element={
+          <ErrorPage
+            code="404"
+            mood="lost"
+            title="This page got lost in the mail"
+            description="This page does not exist or has moved. Check the address, or go back to the home page."
+          />
+        }
+      />
     </Routes>
     </Suspense>
+    </ErrorBoundary>
   );
 }

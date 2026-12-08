@@ -1,9 +1,10 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { ErrorPage } from "../components/ErrorPage";
 import { LoadingSpinner } from "../components/LoadingSpinner";
 import { useAuth } from "./AuthContext";
 
 export function ProtectedRoute({ adminOnly = false }: { adminOnly?: boolean }) {
-  const { user, loading, isAdmin } = useAuth();
+  const { user, loading, unreachable, isAdmin } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -11,6 +12,18 @@ export function ProtectedRoute({ adminOnly = false }: { adminOnly?: boolean }) {
       <div className="flex min-h-screen items-center justify-center bg-[var(--bg)]">
         <LoadingSpinner label="Checking session…" />
       </div>
+    );
+  }
+
+  if (!user && unreachable) {
+    return (
+      <ErrorPage
+        code="Connection problem"
+        mood="asleep"
+        title="We can't reach Vali-Mail right now"
+        description="The server is not responding. It may be starting up or briefly down. You are still signed in: try again in a moment."
+        retry
+      />
     );
   }
 

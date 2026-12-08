@@ -15,11 +15,13 @@ import {
   register as apiRegister,
   type AuthUser,
 } from "../api/auth";
-import { getStoredToken, setStoredToken } from "../api/http";
+import { ApiError, getStoredToken, setStoredToken } from "../api/http";
 
 type AuthContextValue = {
   user: AuthUser | null;
   loading: boolean;
+  /** The server could not be reached (or failed) while restoring the session */
+  unreachable: boolean;
   isAdmin: boolean;
   login: (email: string, password: string) => Promise<AuthUser>;
   loginWithGoogle: (credential: string) => Promise<AuthUser>;
@@ -41,6 +43,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [unreachable, setUnreachable] = useState(false);
 
   const refresh = useCallback(async () => {
     const token = getStoredToken();
@@ -52,9 +55,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const me = await fetchMe();
       setUser(me);
-    } catch {
-      setStoredToken(null);
-      setUser(null);
+      setUnreachable(false);
+    } catch (err) {
+      // Only a rejected session signs the user out. A server that is down, failing or
+      // answering oddly keeps the session, and the page says so instead.
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+        setStoredToken(null);
+        setUser(null);
+      } else {
+        setUnreachable(true);
+      }
     } finally {
       setLoading(false);
     }
@@ -97,6 +107,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       loading,
+      unreachable,
       isAdmin: user?.role === "admin",
       login,
       loginWithGoogle,
@@ -104,7 +115,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       logout,
       refresh,
     }),
-    [user, loading, login, loginWithGoogle, register, logout, refresh]
+    [user, loading, unreachable, login, loginWithGoogle, register, logout, refresh]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

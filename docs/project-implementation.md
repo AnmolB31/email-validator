@@ -105,7 +105,7 @@ From `config.py` / env:
 | `FRONTEND_ORIGINS` | empty | Extra CORS origins |
 | `DATABASE_URL` | sqlite:///./email_validator.db | DB |
 | `SMTP_CHECK_ENABLED` | true | Toggle SMTP probes |
-| `SMTP_TIMEOUT_SECONDS` | 5 | |
+| `SMTP_TIMEOUT_SECONDS` | 10 | |
 | `DNS_TIMEOUT_SECONDS` | 3 | |
 | `BULK_MAX_ROWS` | 1000 | |
 | `BULK_MAX_FILE_MB` | 5 | |

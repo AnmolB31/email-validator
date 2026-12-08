@@ -577,3 +577,21 @@ class EnterpriseInquiry(Base):
     )
 
     user: Mapped[User] = relationship("User", back_populates="enterprise_inquiries")
+
+
+class PriceOverride(Base):
+    """A price set by an admin on Admin → Plans & pricing, in place of the built-in
+    default in services/credits.py. No row = the default price applies."""
+
+    __tablename__ = "price_overrides"
+    __table_args__ = (CheckConstraint("price_usd > 0", name="ck_price_overrides_positive"),)
+
+    # "plan:<plan id>" (monthly price) or "pack:<pack id>"
+    item_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    price_usd: Mapped[float] = mapped_column(Float, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, server_default=func.now(), nullable=False
+    )
+    updated_by: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )

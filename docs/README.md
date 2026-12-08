@@ -19,6 +19,7 @@ Use these docs when planning features, hiring, onboarding, deploying, securing, 
 | [architecture.md](./architecture.md) | System design, hosting, scaling topology |
 | [database.md](./database.md) | Schema, migrations, persistence strategy |
 | [api.md](./api.md) | REST contract, versioning, errors |
+| [email-validation.md](./email-validation.md) | How an address is judged valid, risky, invalid or unknown: every check, outside call, score rule and setting |
 | [authentication-and-security.md](./authentication-and-security.md) | Auth, secrets, abuse, compliance |
 | [project-implementation.md](./project-implementation.md) | How the codebase is structured and built |
 | [setup.md](./setup.md) | Local + production setup |

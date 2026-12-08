@@ -7,19 +7,27 @@ Classification (status / confidence):
 * valid    (high)   — mail server accepted this exact mailbox and the domain is
                        not catch-all.
 * valid    (medium) — syntax, domain and MX verified; not disposable, not a role
-                       inbox, not catch-all; the mailbox itself could not be
-                       probed because the provider blocks probes (Gmail, Outlook,
-                       Yahoo, …) or port 25 is not reachable. This is how most
-                       commercial validators classify these addresses.
-                       Disabled with VALID_REQUIRES_SMTP_CONFIRMATION=true.
+                       inbox, not catch-all; the mailbox is not probed by design
+                       (Gmail, Outlook, Yahoo… block or fake probes, or checks are
+                       turned off). Disabled with VALID_REQUIRES_SMTP_CONFIRMATION=true.
 * risky             — disposable, role-based, catch-all, or likely typo.
-* unknown           — a mail server answered but ambiguously (greylisting,
-                       ambiguous 5xx) or DNS was inconclusive.
+* unknown           — no reliable answer: a mail server answered ambiguously
+                       (greylisting, unclear 5xx), DNS was inconclusive, or the
+                       check failed on our side (our IP refused, port 25 blocked,
+                       timeout, bulk time limit). Unknown results are refunded.
 """
 
 from dataclasses import dataclass
 
 UNTESTABLE_SMTP_STATUSES = {"blocked", "timeout", "skipped"}
+
+# The mailbox check failed on our side: say why, and never call the address valid.
+_PROBE_FAILED_REASONS = {
+    "antispam": "Mail server refused the check (our server's IP or reputation is blocked); mailbox could not be checked (-25)",
+    "timeout": "Mail server did not answer in time; mailbox could not be checked (-25)",
+    "budget": "Mailbox check not run before the bulk time limit; re-verify later (-25)",
+    "connection": "Could not connect to the mail server on port 25; mailbox could not be checked (-25)",
+}
 
 
 @dataclass
@@ -54,6 +62,8 @@ def compute_score(
     strict: bool | None = None,
     smtp_kind: str | None = None,
 ) -> ScoreResult:
+    """``smtp_kind`` says why an untested mailbox was not tested: ``not_probed`` (by
+    design) keeps a clean address valid; anything else means the check failed."""
     reasons: list[str] = []
     if strict is None:
         strict = _strict_default()
@@ -84,6 +94,11 @@ def compute_score(
     untestable = smtp_status in UNTESTABLE_SMTP_STATUSES or (
         smtp_status == "unknown" and not smtp_testable
     )
+    # Skipped without a failure reason = skipped on purpose (disposable, role, …)
+    not_probed = untestable and (
+        smtp_kind == "not_probed" or (smtp_kind is None and smtp_status == "skipped")
+    )
+    probe_failed = untestable and not not_probed
 
     score = 100.0
 
@@ -130,18 +145,17 @@ def compute_score(
         else:
             score -= 25
             reasons.append("SMTP acceptance was not a confident signal (-25)")
-    elif untestable:
+    elif not_probed:
         score -= 10
-        if smtp_status == "timeout":
-            reasons.append("Mail server did not answer in time; mailbox not probed (-10)")
-        elif smtp_status == "blocked":
-            reasons.append("SMTP port unreachable from this server; mailbox not probed (-10)")
-        elif smtp_status == "skipped":
+        if smtp_status == "skipped":
             reasons.append("Mailbox probe skipped; result based on syntax/DNS/MX (-10)")
         else:
             reasons.append(
                 "Provider does not allow mailbox probing; result based on syntax/DNS/MX (-10)"
             )
+    elif probe_failed:
+        score -= 25
+        reasons.append(_PROBE_FAILED_REASONS.get(smtp_kind or smtp_status, _PROBE_FAILED_REASONS["connection"]))
     else:
         score -= 25
         reasons.append(
@@ -167,7 +181,7 @@ def compute_score(
         and mx_ok
         and domain_ok
         and catch_all is not True
-        and (untestable or (smtp_status == "accepted" and smtp_confident))
+        and (not_probed or (smtp_status == "accepted" and smtp_confident))
     )
     additional_risk = disposable or role_based or catch_all is True or possible_typo
 

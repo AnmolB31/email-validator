@@ -22,11 +22,14 @@ if command -v ufw >/dev/null; then
 fi
 
 echo "==> Checking outbound port 25 (needed for mailbox checks)"
+SMTP_ON=true
 if timeout 6 bash -c 'exec 3<>/dev/tcp/gmail-smtp-in.l.google.com/25' 2>/dev/null; then
   echo "    port 25: OPEN"
 else
-  echo "    port 25: BLOCKED — the app still works, but results stay 'medium' confidence."
-  echo "    Check the VPS firewall in hPanel, or ask Hostinger support."
+  SMTP_ON=false
+  echo "    port 25: BLOCKED. Mailbox checks are turned off (SMTP_CHECK_ENABLED=false), so"
+  echo "    results stop at domain level instead of every address showing Unknown."
+  echo "    Check the VPS firewall in hPanel or ask Hostinger support, then set it to true."
 fi
 
 if [ ! -f .env ]; then
@@ -43,6 +46,7 @@ if [ ! -f .env ]; then
       -e "s|^SEED_ADMIN_PASSWORD=.*|SEED_ADMIN_PASSWORD=${ADMIN_PASS}|" \
       -e "s|^SMTP_HELO_HOST=.*|SMTP_HELO_HOST=mail.${BASE_DOMAIN}|" \
       -e "s|^SMTP_MAIL_FROM=.*|SMTP_MAIL_FROM=verify@${BASE_DOMAIN}|" \
+      -e "s|^SMTP_CHECK_ENABLED=.*|SMTP_CHECK_ENABLED=${SMTP_ON}|" \
       .env.example > .env
   chmod 600 .env
   echo "    Admin login: ${ADMIN_EMAIL} / ${ADMIN_PASS}   (saved in .env — keep it safe)"
@@ -53,3 +57,11 @@ echo "==> Building and starting"
 docker compose up -d --build
 echo "==> Done. Open https://${DOMAIN} (the HTTPS certificate can take a minute)."
 echo "    Logs: docker compose logs -f api"
+VPS_IP="$(curl -fsS4 https://api.ipify.org || echo YOUR_VPS_IP)"
+HELO="$(grep '^SMTP_HELO_HOST=' .env | cut -d= -f2)"
+echo
+echo "==> For mailbox checks that Microsoft 365 and Google answer, set these DNS records:"
+echo "    A    ${HELO}  ->  ${VPS_IP}"
+echo "    PTR  ${VPS_IP}  ->  ${HELO}   (hPanel → VPS → Settings → Reverse DNS)"
+echo "    TXT  ${BASE_DOMAIN}  v=spf1 ip4:${VPS_IP} include:<your email relay> ~all"
+echo "    Then check: Admin → Monitoring → Mailbox-check readiness → Run check."

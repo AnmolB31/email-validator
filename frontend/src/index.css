@@ -477,3 +477,57 @@ body {
     border-radius: var(--radius-lg);
   }
 }
+
+/* ---- Error page mascot (ErrorMascot.tsx) ---- */
+.mascot .mascot-float,
+.mascot .mascot-wobble,
+.mascot .mascot-breathe,
+.mascot .mascot-shadow,
+.mascot .mascot-blink,
+.mascot .mascot-rise,
+.mascot .mascot-spin,
+.mascot .mascot-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.mascot .mascot-float { animation: mascot-float 3.2s ease-in-out infinite; }
+.mascot .mascot-shadow { animation: mascot-shadow 3.2s ease-in-out infinite; opacity: 0.18; }
+.mascot .mascot-wobble { animation: mascot-wobble 1.6s ease-in-out infinite; }
+.mascot .mascot-breathe { animation: mascot-breathe 4s ease-in-out infinite; }
+.mascot .mascot-blink { animation: mascot-blink 4.5s infinite; }
+.mascot .mascot-look { animation: mascot-look 5s ease-in-out infinite; }
+.mascot .mascot-rise { animation: mascot-rise 3.3s ease-out infinite; opacity: 0; }
+.mascot .mascot-spin { animation: mascot-spin 14s linear infinite; }
+.mascot .mascot-orbit { animation: mascot-spin 2.4s linear infinite; }
+.mascot .mascot-twinkle { animation: mascot-twinkle 2.4s ease-in-out infinite; }
+.mascot .mascot-drift { animation: mascot-drift 7s linear infinite; opacity: 0; }
+
+@keyframes mascot-float { 50% { transform: translateY(-9px); } }
+@keyframes mascot-shadow { 50% { transform: scaleX(0.78); opacity: 0.1; } }
+@keyframes mascot-wobble { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+@keyframes mascot-breathe { 50% { transform: scale(1.03, 0.97); } }
+@keyframes mascot-blink { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
+@keyframes mascot-look {
+  0%, 20%, 100% { transform: translateX(0); }
+  35%, 50% { transform: translateX(-4px); }
+  65%, 85% { transform: translateX(4px); }
+}
+@keyframes mascot-rise {
+  0% { opacity: 0; transform: translate(0, 6px) scale(0.7); }
+  25% { opacity: 1; }
+  100% { opacity: 0; transform: translate(12px, -30px) scale(1.15); }
+}
+@keyframes mascot-spin { to { transform: rotate(360deg); } }
+@keyframes mascot-twinkle { 0%, 100% { opacity: 0.25; transform: scale(0.55); } 50% { opacity: 1; transform: scale(1); } }
+@keyframes mascot-drift {
+  0% { opacity: 0; transform: translateX(-24px); }
+  15%, 85% { opacity: 0.55; }
+  100% { opacity: 0; transform: translateX(226px); }
+}
+
+/* Respect "reduce motion": a still picture, nothing moving */
+@media (prefers-reduced-motion: reduce) {
+  .mascot * { animation: none !important; }
+  .mascot .mascot-rise { opacity: 1; }
+  .mascot .mascot-drift { display: none; }
+}

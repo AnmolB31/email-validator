@@ -142,7 +142,8 @@ def test_smtp_unknown_is_not_reported_as_valid():
     assert result.send_recommendation == "caution"
 
 
-def test_smtp_blocked_is_valid_medium_confidence_by_default():
+def test_smtp_blocked_is_unknown_never_valid():
+    """Port 25 blocked on our side: the mailbox was never checked."""
     result = compute_score(
         syntax_ok=True,
         domain_ok=True,
@@ -153,10 +154,28 @@ def test_smtp_blocked_is_valid_medium_confidence_by_default():
         catch_all=None,
         strict=False,
     )
-    assert result.status == "valid"
-    assert result.confidence == "medium"
-    assert result.score == 90
-    assert result.send_recommendation == "safe_to_send"
+    assert result.status == "unknown"
+    assert result.score == 75
+    assert result.send_recommendation == "caution"
+    assert "port 25" in result.reasons[0]
+
+
+def test_ip_refused_by_mail_server_is_unknown_never_valid():
+    """e.g. Microsoft 365: '550 5.7.1 ... blocked using Spamhaus' is about us, not the mailbox."""
+    result = compute_score(
+        syntax_ok=True,
+        domain_ok=True,
+        mx_ok=True,
+        disposable=False,
+        role_based=False,
+        smtp_status="unknown",
+        smtp_testable=False,
+        smtp_kind="antispam",
+        catch_all=None,
+        strict=False,
+    )
+    assert result.status == "unknown"
+    assert "refused the check" in result.reasons[0]
 
 
 def test_smtp_blocked_is_unknown_in_strict_mode():
@@ -187,7 +206,7 @@ def test_smtp_timeout_is_unknown_not_invalid_or_safe_to_send():
     )
     assert result.status == "unknown"
     assert result.risk == "unknown"
-    assert result.score == 90
+    assert result.score == 75
     assert result.send_recommendation == "caution"
     assert any("did not answer" in reason.lower() for reason in result.reasons)
 
@@ -201,6 +220,7 @@ def test_major_provider_untestable_unknown_is_valid_medium():
         role_based=False,
         smtp_status="unknown",
         smtp_testable=False,
+        smtp_kind="not_probed",
         catch_all=None,
         strict=False,
     )

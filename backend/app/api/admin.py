@@ -19,6 +19,9 @@ from app.models import (
     Verification,
 )
 from app.schemas import (
+    AdminPriceListResponse,
+    AdminPriceUpdateRequest,
+    SmtpReadinessResponse,
     EnterpriseInquiryItem,
     EnterpriseInquiryListResponse,
     AdminAnalyticsInsight,
@@ -48,7 +51,11 @@ from app.schemas import (
 from app.services.account_validation import assert_unique_email, assert_unique_username
 from app.services.email_verification import mark_verified
 from app.services.credits import (
+    ANNUAL_MONTHS_CHARGED,
     PAID_PLAN_IDS,
+    PRICE_CACHE_SECONDS,
+    admin_price_list,
+    set_prices,
     assign_plan,
     billing_label,
     credit,
@@ -59,6 +66,7 @@ from app.services.credits import (
 from app.services.security import hash_password
 from app.services.service_access import SERVICE_CATALOG, get_user_grants, set_user_grants
 from app.services.revenue import revenue_metrics
+from app.services.smtp_readiness import smtp_readiness
 from app.services.user_deletion import (
     archive_and_delete_user,
     deleted_user_to_public,
@@ -103,6 +111,37 @@ def admin_overview(
         app_version=settings.app_version,
         environment=settings.app_env,
     )
+
+
+@router.get("/smtp-readiness", response_model=SmtpReadinessResponse)
+def smtp_readiness_check(_: User = Depends(require_admin)) -> SmtpReadinessResponse:
+    """Live test: can this server get mailbox-level answers (port 25, DNS names, IP reputation)?"""
+    return SmtpReadinessResponse(**smtp_readiness())
+
+
+def _price_list() -> AdminPriceListResponse:
+    return AdminPriceListResponse(
+        items=admin_price_list(),
+        annual_months_charged=ANNUAL_MONTHS_CHARGED,
+        cache_seconds=PRICE_CACHE_SECONDS,
+    )
+
+
+@router.get("/pricing", response_model=AdminPriceListResponse)
+def get_pricing(_: User = Depends(require_admin)) -> AdminPriceListResponse:
+    """Plan and pack prices, each with its built-in default."""
+    return _price_list()
+
+
+@router.put("/pricing", response_model=AdminPriceListResponse)
+def put_pricing(
+    payload: AdminPriceUpdateRequest,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AdminPriceListResponse:
+    """Change plan (monthly) and pack prices; null goes back to the default price."""
+    set_prices(db, admin, payload.prices)
+    return _price_list()
 
 
 @router.get("/sessions", response_model=AdminSessionsResponse)

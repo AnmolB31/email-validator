@@ -109,6 +109,16 @@ export async function fetchAdminOverview(): Promise<AdminOverview> {
   return apiRequest("/api/v1/admin/overview");
 }
 
+export type SmtpReadiness = {
+  ready: boolean;
+  checks: { id: string; label: string; ok: boolean; detail: string }[];
+};
+
+/** Live test: can this server get mailbox-level answers from mail servers? */
+export async function fetchSmtpReadiness(): Promise<SmtpReadiness> {
+  return apiRequest("/api/v1/admin/smtp-readiness");
+}
+
 export async function fetchAdminSessions(activeOnly = true): Promise<AdminSessionsResponse> {
   return apiRequest(`/api/v1/admin/sessions?active_only=${activeOnly}`);
 }

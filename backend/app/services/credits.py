@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import logging
+import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app import database
 from app.config import get_settings
-from app.models import CreditLedger, CreditWallet, User
+from app.models import CreditLedger, CreditWallet, PriceOverride, User
 
 logger = logging.getLogger("vali-mail.credits")
 
@@ -19,7 +23,8 @@ logger = logging.getLogger("vali-mail.credits")
 PLAN_IDS = ("free", "starter", "growth", "business", "scale")
 PAID_PLAN_IDS = tuple(p for p in PLAN_IDS if p != "free")
 
-# Monthly list prices in USD. The annual price is always 10 × the monthly price.
+# Default monthly list prices in USD; an admin can change them (price_overrides).
+# The annual price is always 10 × the monthly price.
 PLAN_MONTHLY_PRICE_USD = {
     "free": 0.0,
     "starter": 23.99,
@@ -76,7 +81,7 @@ def pricing_catalog() -> dict[str, int]:
     }
 
 
-# PAYG top-up packs: (credits, USD price). Pack credits never expire.
+# PAYG top-up packs: (credits, default USD price). Pack credits never expire.
 PACKS = (
     (1_500, 2.99),
     (10_000, 12.99),
@@ -87,11 +92,105 @@ PACKS = (
 )
 BEST_VALUE_PACK_CREDITS = 1_000_000
 
+# ---- Prices set by an admin ------------------------------------------------
+# Kept for a few seconds per API process, so every worker shows a new price
+# within PRICE_CACHE_SECONDS without a database read on every request.
+PRICE_CACHE_SECONDS = 30
+MAX_PRICE_USD = 1_000_000
+_price_cache: tuple[float, dict[str, float]] | None = None
+_price_cache_lock = threading.Lock()
+
+
+def price_overrides() -> dict[str, float]:
+    """Admin-set prices by item id ("plan:starter", "pack:topup_1500")."""
+    global _price_cache
+    with _price_cache_lock:
+        if _price_cache and time.monotonic() - _price_cache[0] < PRICE_CACHE_SECONDS:
+            return _price_cache[1]
+        try:
+            with database.SessionLocal() as db:
+                values = {row.item_id: float(row.price_usd) for row in db.query(PriceOverride)}
+        except SQLAlchemyError:
+            logger.warning("Could not read admin prices; showing default prices", exc_info=True)
+            values = {}
+        _price_cache = (time.monotonic(), values)
+        return values
+
+
+def clear_price_cache() -> None:
+    global _price_cache
+    with _price_cache_lock:
+        _price_cache = None
+
+
+def default_prices() -> dict[str, float]:
+    """Built-in price of every item an admin can price: paid plans (monthly) and packs."""
+    prices = {f"plan:{plan_id}": PLAN_MONTHLY_PRICE_USD[plan_id] for plan_id in PAID_PLAN_IDS}
+    prices.update({f"pack:topup_{credits}": price for credits, price in PACKS})
+    return prices
+
+
+def admin_price_list() -> list[dict]:
+    """Every editable price with its default, for Admin → Plans & pricing."""
+    defaults = default_prices()
+    plans = plan_catalog()
+    items = [
+        {
+            "id": f"plan:{plan_id}",
+            "kind": "plan",
+            "name": plans[plan_id]["name"],
+            "credits": plans[plan_id]["monthly_credits"],
+            "price_usd": plans[plan_id]["price_usd"],
+            "default_price_usd": defaults[f"plan:{plan_id}"],
+        }
+        for plan_id in PAID_PLAN_IDS
+    ]
+    items += [
+        {
+            "id": f"pack:{pack['id']}",
+            "kind": "pack",
+            "name": pack["name"],
+            "credits": pack["credits"],
+            "price_usd": pack["price_usd"],
+            "default_price_usd": defaults[f"pack:{pack['id']}"],
+        }
+        for pack in pack_catalog().values()
+    ]
+    return items
+
+
+def set_prices(db: Session, admin: User, prices: dict[str, float | None]) -> None:
+    """Save admin prices. None, or the default price itself, goes back to the default."""
+    defaults = default_prices()
+    unknown = sorted(set(prices) - set(defaults))
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Unknown price item: {', '.join(unknown)}")
+    now = datetime.now(timezone.utc)
+    for item_id, price in prices.items():
+        row = db.get(PriceOverride, item_id)
+        price = None if price is None else round(float(price), 2)
+        if price is not None and not 0 < price <= MAX_PRICE_USD:
+            raise HTTPException(
+                status_code=400, detail=f"Price must be between $0.01 and ${MAX_PRICE_USD:,}"
+            )
+        if price is None or price == defaults[item_id]:
+            if row is not None:
+                db.delete(row)
+        elif row is None:
+            db.add(PriceOverride(item_id=item_id, price_usd=price, updated_at=now, updated_by=admin.id))
+        else:
+            row.price_usd, row.updated_at, row.updated_by = price, now, admin.id
+    db.commit()
+    clear_price_cache()
+    logger.info("Admin %s changed prices: %s", admin.id, prices)
+
 
 def pack_catalog() -> dict[str, dict]:
+    overrides = price_overrides()
     catalog: dict[str, dict] = {}
-    for credits, price in PACKS:
+    for credits, default_price in PACKS:
         pack_id = f"topup_{credits}"
+        price = overrides.get(f"pack:{pack_id}", default_price)
         label = f"{credits // 1_000_000}M" if credits >= 1_000_000 else f"{credits / 1000:g}K"
         catalog[pack_id] = {
             "id": pack_id,
@@ -105,7 +204,7 @@ def pack_catalog() -> dict[str, dict]:
 
 
 def _plan_prices(plan_id: str, monthly_credits: int) -> dict:
-    monthly = PLAN_MONTHLY_PRICE_USD[plan_id]
+    monthly = price_overrides().get(f"plan:{plan_id}", PLAN_MONTHLY_PRICE_USD[plan_id])
     return {
         "includes": list(PLAN_INCLUDES[plan_id]),
         "support": PLAN_SUPPORT[plan_id],

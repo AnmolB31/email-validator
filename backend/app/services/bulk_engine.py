@@ -26,7 +26,7 @@ import logging
 import math
 import threading
 import time
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Callable, Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
@@ -36,6 +36,7 @@ from app.services.catchall_check import CatchAllResult
 from app.services.disposable_check import disposable_mx_provider, is_disposable_domain
 from app.services.dns_check import DnsResult, check_dns_mx
 from app.services.address_rules import EMPTY_RULES, UserRules, apply_rules, match_rule
+from app.services.provider_policy import mx_provider_key
 from app.services.role_check import check_role_based, toxic_kind
 from app.services.smtp_check import (
     DomainSessionResult,
@@ -199,21 +200,40 @@ class BulkEngine:
         self.stats.smtp_addresses = sum(len(v) for v in smtp_work.values())
         self.stats.smtp_sessions = len(tasks)
 
+        # Each mail provider (google.com, outlook.com, …) gets at most its session cap in
+        # flight. Queuing more would park pool threads waiting for a provider slot and
+        # starve every other domain until the busiest provider is done.
+        queues: dict[str, deque] = defaultdict(deque)
+        for domain, chunk in tasks:
+            queues[mx_provider_key(dns_results[domain].hosts[0]["host"])].append((domain, chunk))
+        per_provider = max(1, s.bulk_smtp_max_sessions_per_mx_provider)
+        in_flight: dict[str, int] = defaultdict(int)
+
         with ThreadPoolExecutor(
             max_workers=max(1, s.bulk_smtp_concurrency), thread_name_prefix="bulk-smtp"
         ) as pool:
-            futures2: dict[Future, tuple[str, list[tuple[int, str, SyntaxResult]]]] = {}
-            for domain, chunk in tasks:
-                fut = pool.submit(
-                    probe_domain_session,
-                    domain,
-                    dns_results[domain].hosts,
-                    [item[2].normalized_email or item[1] for item in chunk],
-                    deadline=deadline,
-                    should_stop=self.stopped,
-                    breaker=breaker,
-                )
-                futures2[fut] = (domain, chunk)
+            futures2: dict[Future, tuple[str, list[tuple[int, str, SyntaxResult]], str]] = {}
+
+            def submit_ready() -> None:
+                for provider, queue in list(queues.items()):
+                    if not queue:
+                        del queues[provider]  # keeps this loop short on lists with many domains
+                        continue
+                    while queue and in_flight[provider] < per_provider:
+                        domain, chunk = queue.popleft()
+                        fut = pool.submit(
+                            probe_domain_session,
+                            domain,
+                            dns_results[domain].hosts,
+                            [item[2].normalized_email or item[1] for item in chunk],
+                            deadline=deadline,
+                            should_stop=self.stopped,
+                            breaker=breaker,
+                        )
+                        futures2[fut] = (domain, chunk, provider)
+                        in_flight[provider] += 1
+
+            submit_ready()
 
             # Greylisted (4xx) addresses are held back for one retry later
             retry: dict[str, list[tuple[int, str, SyntaxResult, SmtpResult, CatchAllResult]]] = (
@@ -221,8 +241,14 @@ class BulkEngine:
             )
             first_greylist_at: float | None = None
 
-            for future in _as_completed(futures2):
-                domain, chunk = futures2[future]
+            while futures2:
+                done, _ = wait(futures2, timeout=1.0, return_when=FIRST_COMPLETED)
+                if not done:
+                    continue
+                future = next(iter(done))
+                domain, chunk, provider = futures2.pop(future)
+                in_flight[provider] -= 1
+                submit_ready()
                 try:
                     session: DomainSessionResult = future.result()
                 except Exception:  # noqa: BLE001
@@ -242,6 +268,7 @@ class BulkEngine:
                         status="unknown",
                         reason="SMTP probe produced no answer for this address",
                         testable=False,
+                        kind="connection",
                     )
                     if smtp.retryable:
                         retry[domain].append((idx, email, syntax, smtp, catch_all))
@@ -351,6 +378,7 @@ class BulkEngine:
                     status="skipped",
                     reason="Decided by your allow / block list",
                     testable=False,
+                    kind="not_probed",
                 )
             elif major:
                 smtp = major_provider_result(domain, dns.hosts)
@@ -359,6 +387,7 @@ class BulkEngine:
                     status="skipped",
                     reason="SMTP checks disabled by configuration",
                     testable=False,
+                    kind="not_probed",
                 )
             else:
                 needs_smtp.append((idx, email, syntax))

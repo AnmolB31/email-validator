@@ -167,6 +167,15 @@ def _with_enrichment(result: ValidationResult, enrichment: dict[str, Any]) -> Va
     return result
 
 
+# Why the mailbox check gave no answer (ZeroBounce-style "unknown" sub-statuses)
+_CHECK_FAILED_SUB_STATUS = {
+    "antispam": "antispam_system",
+    "connection": "failed_smtp_connection",
+    "timeout": "timeout_exceeded",
+    "budget": "timeout_exceeded",
+    "greylisted": "greylisted",
+}
+
 _BIG_MAIL_HOSTS = ("google", "outlook", "protection.outlook", "zoho", "pphosted", "mimecast")
 
 
@@ -319,7 +328,7 @@ def validate_email_address(
                     "Catch-all check skipped because this address has a separate risk signal"
                 )
         elif prechecked_catch_all is not None and prechecked_catch_all.value is True:
-            smtp_status = "unknown"
+            smtp_status = "skipped"  # every address is accepted here; probing proves nothing
             smtp_reason = (
                 "Domain accepted a deliberately unlikely recipient; "
                 "this does not confirm the requested mailbox exists"
@@ -390,8 +399,11 @@ def validate_email_address(
         enrichment["sub_status"] = toxic
     elif smtp_status == "rejected" and smtp_confident and smtp_kind in {"mailbox_full", "mailbox_disabled"}:
         enrichment["sub_status"] = smtp_kind
-    if score.status == "valid" and score.confidence == "medium":
-        # Domain + MX verified, mailbox itself could not be probed
+    elif score.status == "unknown" and smtp_kind in _CHECK_FAILED_SUB_STATUS:
+        enrichment["sub_status"] = _CHECK_FAILED_SUB_STATUS[smtp_kind]
+    if score.status == "valid" and score.confidence == "medium" and smtp_status != "accepted":
+        # Domain + MX verified, mailbox itself not probed (an accepted mailbox on a
+        # domain whose catch-all test was inconclusive keeps mailbox_acceptance_unconfirmed)
         enrichment["sub_status"] = "mailbox_not_probed"
 
     checks = {

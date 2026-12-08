@@ -9,9 +9,11 @@ import {
   type EnterpriseOffer,
   type PlanInfo,
 } from "../../api/credits";
+import { AdminPriceEditor } from "../../components/AdminPriceEditor";
 import { CurrencySelect } from "../../components/CurrencySelect";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { PricingPlans } from "../../components/PricingPlans";
+import { useCredits } from "../../credits/CreditsContext";
 
 export function AdminPlansPage() {
   const [packs, setPacks] = useState<CreditPack[]>([]);
@@ -21,12 +23,22 @@ export function AdminPlansPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [inquiries, setInquiries] = useState<EnterpriseInquiry[] | null>(null);
+  const [catalogVersion, setCatalogVersion] = useState(0);
+  const { refresh: refreshCredits } = useCredits();
 
   useEffect(() => {
     let active = true;
     adminListEnterpriseInquiries()
       .then((res) => active && setInquiries(res.items))
       .catch(() => active && setInquiries([]));
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Reloads after prices are saved, so the preview below shows what customers see
+  useEffect(() => {
+    let active = true;
     (async () => {
       try {
         const me = await fetchCreditsMe();
@@ -45,7 +57,7 @@ export function AdminPlansPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [catalogVersion]);
 
   if (loading) {
     return (
@@ -62,8 +74,8 @@ export function AdminPlansPage() {
           <p className="page-eyebrow">Admin</p>
           <h1 className="page-title">Plans & pricing</h1>
           <p className="page-subtitle">
-            Public pricing catalog shown to customers. To assign a plan, grant packs, or enable
-            services, open a user from the Users page.
+            Set the prices customers see on the Pricing page. To assign a plan, grant packs, or
+            enable services, open a user from the Users page.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -72,6 +84,13 @@ export function AdminPlansPage() {
       </header>
 
       {error ? <p className="alert alert-error">{error}</p> : null}
+
+      <AdminPriceEditor
+        onSaved={() => {
+          setCatalogVersion((v) => v + 1);
+          void refreshCredits();
+        }}
+      />
 
       <section className="space-y-3">
         <div>

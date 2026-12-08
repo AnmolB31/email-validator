@@ -176,3 +176,33 @@ export type FxRates = { base: "USD"; rates: Record<string, number>; updated_at: 
 export async function fetchFxRates(): Promise<FxRates> {
   return apiRequest("/api/v1/credits/fx-rates");
 }
+
+/** One price an admin can set: a paid plan (monthly; annual is derived) or a pack. */
+export type AdminPriceItem = {
+  id: string;
+  kind: "plan" | "pack";
+  name: string;
+  credits: number;
+  price_usd: number;
+  default_price_usd: number;
+};
+
+export type AdminPriceList = {
+  items: AdminPriceItem[];
+  /** Annual price = monthly × this */
+  annual_months_charged: number;
+  /** Seconds until every server shows a new price */
+  cache_seconds: number;
+};
+
+export async function adminFetchPricing(): Promise<AdminPriceList> {
+  return apiRequest("/api/v1/admin/pricing");
+}
+
+/** USD prices by item id; null puts an item back on its default price. */
+export async function adminUpdatePricing(prices: Record<string, number | null>): Promise<AdminPriceList> {
+  return apiRequest("/api/v1/admin/pricing", {
+    method: "PUT",
+    body: JSON.stringify({ prices }),
+  });
+}

@@ -317,6 +317,43 @@ class AdminDeleteUserResponse(BaseModel):
     deleted: DeletedUserPublic
 
 
+class SmtpReadinessCheck(BaseModel):
+    id: str
+    label: str
+    ok: bool
+    detail: str
+
+
+class SmtpReadinessResponse(BaseModel):
+    """Whether this server can get mailbox-level answers from mail servers."""
+
+    ready: bool
+    checks: list[SmtpReadinessCheck]
+
+
+class AdminPriceItem(BaseModel):
+    """One editable price: a paid plan (monthly; annual is derived) or a pack."""
+
+    id: str  # "plan:starter", "pack:topup_1500"
+    kind: Literal["plan", "pack"]
+    name: str
+    credits: int
+    price_usd: float
+    default_price_usd: float
+
+
+class AdminPriceListResponse(BaseModel):
+    items: list[AdminPriceItem]
+    annual_months_charged: int
+    cache_seconds: int
+
+
+class AdminPriceUpdateRequest(BaseModel):
+    """Prices to change, in USD. null puts an item back on its default price."""
+
+    prices: dict[str, float | None] = Field(min_length=1, max_length=50)
+
+
 class AdminRevenue(BaseModel):
     """Money metrics, in USD; rates cover the last `window_days` days."""
 

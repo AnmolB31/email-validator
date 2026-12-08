@@ -188,7 +188,7 @@ All settings come from environment variables (or `backend/.env`), parsed by `Set
 | Variable | Default | Notes |
 |---|---|---|
 | `SMTP_CHECK_ENABLED` | `true` | Master switch for SMTP + catch-all probing |
-| `SMTP_TIMEOUT_SECONDS` | 5 | |
+| `SMTP_TIMEOUT_SECONDS` | 10 | |
 | `DNS_TIMEOUT_SECONDS` | 3 | |
 | `DNS_NAMESERVERS` | `""` (system) | Comma-separated resolver IPs for **all** lookups. In production use a local caching resolver (Unbound) on `127.0.0.1` |
 | `SPAMHAUS_DQS_KEY` | `""` | Spamhaus DQS key. Public Spamhaus mirrors are non-commercial/low-volume only and refuse public resolvers; a paid service needs DQS. Never shown in responses |
@@ -650,6 +650,8 @@ Implemented in `services/credits.py`. There is no payment integration yet: admin
 | business | 500 000 | 249 | ✓ |
 | scale | 2 250 000 | 899 | ✓ |
 
+These are the default prices: an admin can change paid plan and pack prices under Admin → Plans & pricing
+(`price_overrides` table, `GET`/`PUT /api/v1/admin/pricing`; see [`docs/credits.md`](../docs/credits.md)).
 Annual billing = 10 × monthly, paid once upfront; credits still arrive month by month.
 Unused plan credits roll over while the plan is active and stay 90 days after a cancellation
 (`PLAN_CANCEL_GRACE_DAYS`); pack credits never expire.

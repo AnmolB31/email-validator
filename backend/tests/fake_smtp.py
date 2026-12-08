@@ -7,6 +7,8 @@ Behaviour per recipient domain (``domains`` mapping):
   {"exists_ratio": 0.7}                -> deterministic ~70% of local parts exist
 Unknown domains -> 550 5.1.1.
 
+``smtputf8=True`` advertises SMTPUTF8, so non-ASCII mailbox names (josé@...) can be sent.
+
 ``blackhole=True`` accepts TCP connections but never sends a banner, which
 reproduces a firewall that silently drops port 25 (the worst case: a full
 timeout per connection attempt).
@@ -54,7 +56,7 @@ class _Handler(socketserver.StreamRequestHandler):
             line = raw.decode(errors="ignore").strip()
             cmd = line[:4].upper()
             if cmd in ("EHLO", "HELO"):
-                send("250 fake.smtp")
+                send("250-fake.smtp\r\n250 SMTPUTF8" if srv.smtputf8 and cmd == "EHLO" else "250 fake.smtp")
             elif cmd == "MAIL":
                 send("250 2.1.0 OK")
             elif cmd == "RCPT":
@@ -103,11 +105,13 @@ class FakeSmtpServer:
         latency: float = 0.0,
         blackhole: bool = False,
         blackhole_hold: float = 30.0,
+        smtputf8: bool = False,
     ) -> None:
         self.domains = domains or {}
         self.latency = latency
         self.blackhole = blackhole
         self.blackhole_hold = blackhole_hold
+        self.smtputf8 = smtputf8  # advertise SMTPUTF8 (RFC 6531) in the EHLO reply
         self.connections = 0
         self.rcpts = 0
         self.lock = threading.Lock()

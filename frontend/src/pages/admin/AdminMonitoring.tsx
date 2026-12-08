@@ -2,12 +2,74 @@ import { useEffect, useState } from "react";
 import {
   fetchAdminOverview,
   fetchAdminSessions,
+  fetchSmtpReadiness,
   revokeAdminSession,
   type AdminOverview,
   type AdminSession,
+  type SmtpReadiness,
 } from "../../api/auth";
 import { KpiGrid, KpiTile } from "../../components/KpiTile";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
+
+/** Whether verification results can be mailbox-level, or only syntax/DNS/MX. */
+function MailboxCheckReadiness() {
+  const [result, setResult] = useState<SmtpReadiness | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run() {
+    setBusy(true);
+    setError(null);
+    try {
+      setResult(await fetchSmtpReadiness());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Check failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="readiness-title">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] px-5 py-3">
+        <div>
+          <h2 id="readiness-title" className="text-sm font-bold uppercase tracking-[0.14em] text-[var(--ink-mute)]">
+            Mailbox checks
+          </h2>
+          <p className="mt-0.5 text-xs text-[var(--ink-mute)]">
+            Can this server ask mail servers whether a mailbox exists? Without it, results rely on syntax, DNS and MX only.
+          </p>
+        </div>
+        <button type="button" className="btn-secondary" onClick={() => void run()} disabled={busy}>
+          {busy ? "Checking…" : result ? "Check again" : "Run check"}
+        </button>
+      </div>
+      {error ? <p className="alert alert-error m-5">{error}</p> : null}
+      {result ? (
+        <div className="space-y-3 p-5">
+          <p className={result.ready ? "alert alert-success" : "alert alert-warning"}>
+            {result.ready
+              ? "Ready: results can confirm or reject individual mailboxes."
+              : "Not ready: fix the items below, or closed mailboxes on working domains will not be detected."}
+          </p>
+          <ul className="space-y-2 text-sm">
+            {result.checks.map((c) => (
+              <li key={c.id} className="flex gap-3">
+                <span aria-hidden className={`shrink-0 font-bold ${c.ok ? "text-[var(--ok)]" : "text-[var(--bad)]"}`}>
+                  {c.ok ? "✓" : "✗"}
+                </span>
+                <span>
+                  <span className="font-semibold">{c.label}</span>
+                  <span className="block break-words text-xs text-[var(--ink-mute)]">{c.detail}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </section>
+  );
+}
 
 export function AdminMonitoringPage() {
   const [data, setData] = useState<AdminOverview | null>(null);
@@ -90,6 +152,8 @@ export function AdminMonitoringPage() {
           <KpiTile key={card.label} label={card.label} value={card.value.toLocaleString()} />
         ))}
       </KpiGrid>
+
+      <MailboxCheckReadiness />
 
       <section className="card">
         <div className="border-b border-[var(--line)] px-5 py-3">

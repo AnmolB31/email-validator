@@ -24,8 +24,11 @@ from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from typing import Callable
 
+import idna
+
 from app.config import get_settings
 from app.services.provider_policy import (
+    HOST_MAILBOX_UNKNOWN_PHRASES,
     classify_smtp_reject_text,
     is_accept_all_provider,
     is_major_mailbox_provider,
@@ -52,7 +55,9 @@ class SmtpResult:
     testable: bool = True
     # Temporary failure (4xx / greylisting) worth one more try later
     retryable: bool = False
-    # Why a confident reject happened: mailbox_unknown | mailbox_full | mailbox_disabled
+    # Rejected: mailbox_unknown | mailbox_full | mailbox_disabled.
+    # Not tested: not_probed (by design: provider never probed, checks turned off) or why
+    # the check failed on our side: antispam | connection | timeout | budget | greylisted.
     kind: str | None = None
 
 
@@ -96,8 +101,9 @@ def is_host_dead(host: str) -> bool:
         return True
 
 
-def _untestable(status: str, reason: str) -> SmtpResult:
-    return SmtpResult(status=status, reason=reason, confident=False, testable=False)
+def _untestable(status: str, reason: str, kind: str | None = None) -> SmtpResult:
+    kind = kind or ("timeout" if status == "timeout" else "connection")
+    return SmtpResult(status=status, reason=reason, confident=False, testable=False, kind=kind)
 
 
 def major_provider_result(domain: str, mx_hosts: list[dict] | None = None) -> SmtpResult:
@@ -110,6 +116,7 @@ def major_provider_result(domain: str, mx_hosts: list[dict] | None = None) -> Sm
                 "mailbox check cannot tell real and fake addresses apart. Syntax, "
                 "domain and MX were verified."
             ),
+            "not_probed",
         )
     return _untestable(
         "unknown",
@@ -118,13 +125,14 @@ def major_provider_result(domain: str, mx_hosts: list[dict] | None = None) -> Sm
             "Syntax, domain and MX were verified; the individual inbox cannot be "
             "confirmed without sending mail."
         ),
+        "not_probed",
     )
 
 
 def probe_mailbox(email: str, mx_hosts: list[dict]) -> SmtpResult:
     settings = get_settings()
     if not settings.smtp_check_enabled:
-        return _untestable("skipped", "SMTP checks disabled by configuration")
+        return _untestable("skipped", "SMTP checks disabled by configuration", "not_probed")
 
     if not mx_hosts:
         return _untestable("unknown", "No MX hosts available for SMTP probe")
@@ -199,6 +207,9 @@ def classify_rcpt_response(host: str, code: int, message: bytes | str) -> SmtpRe
 
     if code >= 500:
         kind = classify_smtp_reject_text(f"{code} {text}")
+        host_phrases = HOST_MAILBOX_UNKNOWN_PHRASES.get(mx_provider_key(host), ())
+        if kind == "policy" and any(p in text.lower() for p in host_phrases):
+            kind = "mailbox_unknown"
         if kind in _REJECT_REASONS:
             return SmtpResult(
                 status="rejected",
@@ -215,6 +226,7 @@ def classify_rcpt_response(host: str, code: int, message: bytes | str) -> SmtpRe
                 ),
                 confident=False,
                 testable=False,
+                kind="antispam",
             )
         return SmtpResult(
             status="unknown",
@@ -231,11 +243,43 @@ def classify_rcpt_response(host: str, code: int, message: bytes | str) -> SmtpRe
             reason=f"Temporary response from {host} (code {code}), e.g. greylisting: {snippet}",
             confident=False,
             retryable=True,
+            kind="greylisted",
         )
 
     return SmtpResult(
         status="unknown",
         reason=f"Inconclusive SMTP response from {host} (code {code})",
+        confident=False,
+    )
+
+
+def _rcpt_address(email: str) -> str:
+    """The address as sent in RCPT TO: an international domain in its ASCII (punycode) form."""
+    local, _, domain = email.rpartition("@")
+    if domain.isascii():
+        return email
+    try:
+        return f"{local}@{idna.encode(domain, uts46=True).decode('ascii')}"
+    except idna.IDNAError:
+        return email
+
+
+def _needs_smtputf8(email: str) -> bool:
+    """A mailbox name with non-ASCII letters (josé@...) can only be sent with SMTPUTF8 (RFC 6531)."""
+    return not email.rpartition("@")[0].isascii()
+
+
+def _mail_options(server: smtplib.SMTP, utf8: bool) -> list[str]:
+    return ["SMTPUTF8"] if utf8 and server.has_extn("smtputf8") else []
+
+
+def _no_smtputf8(host: str) -> SmtpResult:
+    return SmtpResult(
+        status="unknown",
+        reason=(
+            f"Mail server {host} does not accept international (non-ASCII) mailbox names "
+            "(no SMTPUTF8 support), so mail to this address would likely bounce"
+        ),
         confident=False,
     )
 
@@ -247,13 +291,13 @@ class _MailFromRejected(Exception):
         self.text = text
 
 
-def _open_session(host: str, timeout: float) -> smtplib.SMTP:
+def _open_session(host: str, timeout: float, utf8: bool = False) -> smtplib.SMTP:
     settings = get_settings()
     server = smtplib.SMTP(timeout=timeout, local_hostname=settings.smtp_helo_host)
     try:
         server.connect(host, settings.smtp_port)
         server.ehlo_or_helo_if_needed()
-        code, msg = server.mail(settings.smtp_mail_from)
+        code, msg = server.mail(settings.smtp_mail_from, _mail_options(server, utf8))
         if code >= 400:
             text = msg.decode(errors="ignore") if isinstance(msg, bytes) else str(msg)
             raise _MailFromRejected(code, text[:100])
@@ -315,12 +359,17 @@ def _connection_failure(
 def _probe_host(host: str, email: str, timeout: int) -> SmtpResult:
     server: smtplib.SMTP | None = None
     try:
-        server = _open_session(host, timeout)
-        code, message = server.rcpt(email)
+        utf8 = _needs_smtputf8(email)
+        server = _open_session(host, timeout, utf8)
+        if utf8 and server.command_encoding != "utf-8":
+            return _no_smtputf8(host)
+        code, message = server.rcpt(_rcpt_address(email))
         return classify_rcpt_response(host, code, message)
     except _MailFromRejected as exc:
         return _untestable(
-            "unknown", f"SMTP MAIL FROM rejected by {host} (code {exc.code}): {exc.text}"
+            "unknown",
+            f"SMTP MAIL FROM rejected by {host} (code {exc.code}): {exc.text}",
+            "antispam",
         )
     except smtplib.SMTPResponseException as exc:
         return classify_rcpt_response(host, int(exc.smtp_code), exc.smtp_error)
@@ -444,7 +493,9 @@ def probe_domain_session(
         return out
 
     if not settings.smtp_check_enabled:
-        return finish_all(_untestable("skipped", "SMTP checks disabled by configuration"))
+        return finish_all(
+            _untestable("skipped", "SMTP checks disabled by configuration", "not_probed")
+        )
     if skip_probe_for(domain, mx_hosts):
         return finish_all(major_provider_result(domain, mx_hosts))
 
@@ -461,6 +512,7 @@ def probe_domain_session(
     reconnects = 0
     rcpts_in_txn = 0
     catch_all_pending = check_catch_all
+    utf8 = any(_needs_smtputf8(e) for e in emails)
     last_failure: SmtpResult = _untestable("blocked", "No SMTP host for this domain answered")
 
     def out_of_time() -> bool:
@@ -474,6 +526,7 @@ def probe_domain_session(
             _untestable(
                 "skipped",
                 "SMTP probe not run: bulk time budget reached before this address",
+                "budget",
             )
         )
     try:
@@ -483,6 +536,7 @@ def probe_domain_session(
                     _untestable(
                         "skipped",
                         "SMTP probe not run: bulk time budget reached before this address",
+                        "budget",
                     )
                 )
             if breaker is not None and breaker.tripped:
@@ -504,7 +558,7 @@ def probe_domain_session(
                     return finish_all(last_failure)
                 host = hosts[host_index]
                 try:
-                    server = _open_session(host, timeout)
+                    server = _open_session(host, timeout, utf8)
                     out.connections += 1
                     rcpts_in_txn = 0
                     if breaker is not None:
@@ -516,6 +570,7 @@ def probe_domain_session(
                         _untestable(
                             "unknown",
                             f"SMTP MAIL FROM rejected by {host} (code {exc.code}): {exc.text}",
+                            "antispam",
                         )
                     )
                 except smtplib.SMTPResponseException as exc:
@@ -527,6 +582,7 @@ def probe_domain_session(
                             "unknown",
                             f"SMTP server {host} refused the session "
                             f"(code {exc.smtp_code}); mailbox not probed",
+                            "antispam",
                         )
                     )
                 except Exception as exc:  # noqa: BLE001
@@ -543,13 +599,13 @@ def probe_domain_session(
             try:
                 if rcpts_in_txn >= per_txn:
                     server.rset()
-                    code, msg = server.mail(settings.smtp_mail_from)
+                    code, msg = server.mail(settings.smtp_mail_from, _mail_options(server, utf8))
                     if code >= 400:
                         raise smtplib.SMTPServerDisconnected("MAIL FROM refused after RSET")
                     rcpts_in_txn = 0
 
                 if catch_all_pending:
-                    probe_addr = f"{generate_unlikely_local_part()}@{domain}"
+                    probe_addr = _rcpt_address(f"{generate_unlikely_local_part()}@{domain}")
                     code, msg = server.rcpt(probe_addr)
                     rcpts_in_txn += 1
                     out.rcpts += 1
@@ -586,7 +642,10 @@ def probe_domain_session(
                     continue
 
                 email = pending[0]
-                code, msg = server.rcpt(email)
+                if _needs_smtputf8(email) and server.command_encoding != "utf-8":
+                    out.results[pending.popleft()] = _no_smtputf8(host)
+                    continue
+                code, msg = server.rcpt(_rcpt_address(email))
                 rcpts_in_txn += 1
                 out.rcpts += 1
                 if code == 421:

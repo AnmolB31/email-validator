@@ -49,9 +49,10 @@ in the ledger as e.g. "Plan assign: Starter (annual, $239.90 billed upfront)".
 **Free plan:** on the 1st of each month (UTC) the balance is topped back up to 250. Unused free
 credits do not roll over; credits above 250 (packs, grants) are kept. Free bulk files are limited
 to `FREE_BULK_MAX_ROWS` (1,000) rows. Credits can only be used after the email address is verified
-(`REQUIRE_EMAIL_VERIFICATION`). Prices live in
+(`REQUIRE_EMAIL_VERIFICATION`). Default prices live in
 `PLAN_MONTHLY_PRICE_USD` (`backend/app/services/credits.py`); credits in `PLAN_*_CREDITS`
-settings. Plan ids are stored on `users.plan`: never rename one, change only its values.
+settings. An admin can change any paid plan's monthly price and any pack's price under
+**Admin → Plans & pricing → Edit prices** (see below). Plan ids are stored on `users.plan`: never rename one, change only its values.
 
 UI: user `/pricing`, wallet `/credits`, admin `/admin/plans`.
 
@@ -68,7 +69,7 @@ Admin `POST /api/v1/admin/credits/assign-plan` sets `users.plan` + `plan_period_
 
 ## Packs (PAYG top-ups)
 
-Defined in `PACKS` in `backend/app/services/credits.py`. Pack credits never expire
+Default prices are in `PACKS` in `backend/app/services/credits.py`. Pack credits never expire
 (a plan's monthly refill adds to the balance, it does not reset it).
 
 | Pack id | Credits | Price (USD) | Per 1,000 checks |
@@ -117,3 +118,20 @@ churn and conversion count from migration 0010 on. Checks performed = credits us
 refunds for work that never ran (refunded unknown results still count: the check ran).
 
 Env knobs: `WELCOME_CREDITS`, `MONTHLY_INFRA_COST_USD`, `FREE_BULK_MAX_ROWS`, `PLAN_CANCEL_GRACE_DAYS`, `SEED_ADMIN_CREDITS`, `PLAN_*_CREDITS`, `PLAN_PERIOD_DAYS`, `CREDIT_COST_*`, `CREDIT_REFUND_UNKNOWN`.
+
+## Changing prices (admin)
+
+**Admin → Plans & pricing → Edit prices** sets the USD price of each paid plan (monthly) and
+each pack. The tables in this file are the built-in defaults.
+
+- Saved prices go in the `price_overrides` table (migration `20261207_0011`). Only changed
+  items have a row, so **Reset** (or entering the default) puts an item back on its default.
+- The annual price is always 10 × the new monthly price; the cost per 1,000 checks is
+  recalculated. The Free plan cannot be priced.
+- Every API process re-reads prices at most every 30 seconds (`PRICE_CACHE_SECONDS`), so
+  customers see a change on the Pricing page within 30 seconds.
+- Plan assignment, billing labels and revenue analytics (MRR) use the current prices.
+- API: `GET /api/v1/admin/pricing` lists each item with its current and default price;
+  `PUT /api/v1/admin/pricing` with `{"prices": {"plan:starter": 29.99, "pack:topup_1500": null}}`
+  changes them (`null` = default). Prices must be between $0.01 and $1,000,000; one bad value
+  saves nothing.

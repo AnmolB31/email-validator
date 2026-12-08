@@ -52,7 +52,8 @@ class Settings(BaseSettings):
     db_pool_recycle: int = 1800
 
     smtp_check_enabled: bool = True
-    smtp_timeout_seconds: int = 5
+    # Servers using greeting delays (e.g. Postfix postscreen, ~6 s) need more than 5 s
+    smtp_timeout_seconds: int = 10
     dns_timeout_seconds: int = 3
     # Comma-separated resolver IPs (e.g. "127.0.0.1" for a local Unbound).
     # Empty = system resolvers from /etc/resolv.conf.

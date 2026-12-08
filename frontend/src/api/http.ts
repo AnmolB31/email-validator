@@ -77,7 +77,12 @@ export async function apiRequest<T>(path: string, options?: RequestInit): Promis
   }
 
   if (response.status === 204) return undefined as T;
-  return response.json() as Promise<T>;
+  try {
+    return (await response.json()) as T;
+  } catch {
+    // e.g. an HTML page from a proxy or a wrong API address instead of JSON
+    throw new ApiError("The server sent an unexpected response. Please try again.", response.status);
+  }
 }
 
 export async function apiDownload(path: string, filename: string): Promise<void> {

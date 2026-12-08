@@ -98,7 +98,7 @@ def test_prechecked_catch_all_skips_per_address_smtp_and_is_risky():
     dns_mock.assert_not_called()
     smtp_mock.assert_not_called()
     assert result.status == "risky"
-    assert result.smtp_status == "unknown"
+    assert result.smtp_status == "skipped"  # every address is accepted there: not probed
     assert result.catch_all is True
     assert result.send_recommendation == "caution"
 
@@ -126,3 +126,59 @@ def test_typo_domain_is_risky_with_suggestion(monkeypatch):
     assert result.status == "risky"
     assert result.did_you_mean == "smehta@gmail.com"
     assert result.sub_status == "possible_typo"
+
+
+def _verify_with_reply(
+    email: str, code: int, text: str, mx: str = "tenant-com.mail.protection.outlook.com", catch_all: bool | None = False
+):
+    """Run the validator as if the domain's mail server gave this RCPT reply."""
+    from app.services.smtp_check import classify_rcpt_response
+
+    dns = DnsResult(domain_ok=True, mx_ok=True, hosts=[{"host": mx, "preference": 0}])
+    with (
+        patch("app.services.validator.check_dns_mx", return_value=dns),
+        patch("app.services.validator.probe_mailbox", return_value=classify_rcpt_response(mx, code, text)),
+        patch("app.services.validator.check_catch_all", return_value=CatchAllResult(value=catch_all, reason="stub")),
+    ):
+        return validate_email_address(email, include_domain_age=False)
+
+
+def test_server_refusing_our_ip_is_unknown_not_valid():
+    """The real case: Microsoft 365 refused the check because our IP is on Spamhaus."""
+    result = _verify_with_reply(
+        "former.employee@company-vm.com",
+        550,
+        "5.7.1 Service unavailable, Client host [203.0.113.9] blocked using Spamhaus",
+    )
+    assert result.status == "unknown"  # refunded, never "valid 90"
+    assert result.sub_status == "antispam_system"
+    assert "refused the check" in result.reason
+
+
+def test_microsoft_365_unknown_recipient_is_invalid():
+    result = _verify_with_reply(
+        "former.employee@company-vm.com",
+        550,
+        "5.4.1 Recipient address rejected: Access denied. AS(201806281)",
+    )
+    assert result.status == "invalid"
+    assert result.sub_status == "mailbox_not_found"
+
+
+def test_greylisted_address_is_unknown_with_greylisted_sub_status():
+    result = _verify_with_reply("someone@company-vm.com", 450, "4.2.0 greylisted, try again later", mx="mx.company-vm.com")
+    assert result.status == "unknown"
+    assert result.sub_status == "greylisted"
+
+
+def test_accepted_mailbox_with_inconclusive_catch_all_is_not_labelled_unprobed():
+    """The mailbox was probed and accepted; only the catch-all test was inconclusive."""
+    result = _verify_with_reply("someone@company-vm.com", 250, "2.1.5 OK", mx="mx.company-vm.com", catch_all=None)
+    assert result.status == "valid"
+    assert result.sub_status == "mailbox_acceptance_unconfirmed"
+
+
+def test_yandex_no_such_user_is_invalid():
+    result = _verify_with_reply("gone@company-vm.ru", 550, "5.7.1 No such user!", mx="mx.yandex.net")
+    assert result.status == "invalid"
+    assert result.sub_status == "mailbox_not_found"

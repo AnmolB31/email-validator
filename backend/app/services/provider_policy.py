@@ -77,7 +77,23 @@ MAILBOX_UNKNOWN_HINTS = (
     "recipientnotfound", "account does not exist", "does not exist",
     "doesn't exist", "unrouteable address", "unroutable address",
     "user doesn't have", "no longer available", "invalid recipient",
+    # Other languages; only "user/recipient does not exist" wording, never a bare
+    # "unknown", which also covers "sender unknown" (about us, not the mailbox).
+    "benutzer unbekannt", "empfänger unbekannt", "empfaenger unbekannt",  # de
+    "utilisateur inconnu", "destinataire inconnu",  # fr
+    "usuario no existe", "usuario desconocido", "destinatario desconocido",  # es
+    "usuário inexistente", "usuario inexistente", "destinatário desconhecido",  # pt
+    "utente sconosciuto", "utente inesistente", "destinatario inesistente",  # it
+    "onbekende gebruiker", "gebruiker bestaat niet",  # nl
+    "нет такого пользователя", "пользователь не найден", "пользователь не существует",  # ru
 )
+
+# Providers whose own wording overrides a 5.7.x code: Yandex (incl. Yandex 360
+# business domains) answers "550 5.7.1 No such user!" for a missing mailbox.
+HOST_MAILBOX_UNKNOWN_PHRASES = {
+    "yandex.net": ("no such user",),
+    "yandex.ru": ("no such user",),
+}
 
 MAILBOX_FULL_HINTS = ("mailbox full", "mailbox is full", "over quota", "quota exceeded", "insufficient storage")
 MAILBOX_DISABLED_HINTS = ("account disabled", "account is disabled", "mailbox disabled", "account has been disabled", "inactive account", "account is inactive")

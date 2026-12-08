@@ -236,7 +236,9 @@ def test_time_budget_bounds_job_duration(smtp_env, monkeypatch):
     assert elapsed < 5
     skipped = [r for r in results.values() if r.smtp_status == "skipped"]
     assert skipped, "rows after the budget should be classified without SMTP"
-    assert all(r.status in {"valid", "invalid"} for r in results.values())
+    # Rows the budget cut off were never checked: unknown (refunded), never "valid"
+    assert all(r.status == "unknown" and r.sub_status == "timeout_exceeded" for r in skipped)
+    assert all(r.status in {"valid", "invalid"} for r in results.values() if r not in skipped)
 
 
 def test_strict_mode_keeps_unprobed_addresses_unknown(smtp_env, monkeypatch):
