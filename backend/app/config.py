@@ -143,6 +143,11 @@ class Settings(BaseSettings):
     # Empty = the "Continue with Google" button is hidden.
     google_client_id: str = ""
 
+    # Cloudflare Turnstile (free CAPTCHA) on sign-up and "forgot password".
+    # Keys from dash.cloudflare.com → Turnstile. Both empty = no CAPTCHA.
+    turnstile_site_key: str = ""
+    turnstile_secret_key: str = ""
+
     # Email verification at sign-up. When true, a new email/password account
     # can sign in but cannot use any service until it clicks the emailed link.
     # (Google sign-ups, admin-created accounts and completed password resets
@@ -256,6 +261,10 @@ def validate_production_settings(settings: "Settings") -> list[str]:
     if settings.seed_admin_password == DEFAULT_ADMIN_PASSWORD:
         problems.append(
             "SEED_ADMIN_PASSWORD is the public default; set a strong one (or remove the seed admin)"
+        )
+    if bool(settings.turnstile_site_key.strip()) != bool(settings.turnstile_secret_key.strip()):
+        problems.append(
+            "WARNING: set both TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY (or neither); the CAPTCHA is off until both are set"
         )
     if not settings.mail_enabled:
         problems.append(

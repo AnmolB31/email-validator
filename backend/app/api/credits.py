@@ -15,6 +15,7 @@ from app.schemas import (
     CreditsMeResponse,
     EnterpriseOffer,
     PlanInfo,
+    PublicCatalogResponse,
     ServiceCatalogItem,
 )
 from app.services.credits import (
@@ -35,17 +36,8 @@ from app.services.service_access import SERVICE_CATALOG, get_user_grants
 router = APIRouter(prefix="/api/v1/credits", tags=["credits"])
 
 
-@router.get("/me", response_model=CreditsMeResponse)
-def credits_me(
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> CreditsMeResponse:
-    settings = get_settings()
-    maybe_refill_plan(db, user)
-    db.refresh(user)
-    wallet = get_or_create_wallet(db, user.id)
-    db.commit()
-    packs = [
+def _packs() -> list[CreditPackInfo]:
+    return [
         CreditPackInfo(
             id=str(p["id"]),
             name=str(p["name"]),
@@ -57,7 +49,10 @@ def credits_me(
         )
         for p in pack_catalog().values()
     ]
-    plans = [
+
+
+def _plans() -> list[PlanInfo]:
+    return [
         PlanInfo(
             id=str(p["id"]),
             name=str(p["name"]),
@@ -73,6 +68,31 @@ def credits_me(
         )
         for p in plan_catalog().values()
     ]
+
+
+@router.get("/catalog", response_model=PublicCatalogResponse)
+def public_catalog() -> PublicCatalogResponse:
+    """Public: plans and packs with current prices, for the website's pricing section."""
+    return PublicCatalogResponse(
+        refund_unknown=get_settings().credit_refund_unknown,
+        packs=_packs(),
+        plans=_plans(),
+        enterprise=EnterpriseOffer(**enterprise_offer()),
+        comparison_rows=[ComparisonRow(key=k, label=label) for k, label in PLAN_COMPARISON_ROWS],
+    )
+
+
+@router.get("/me", response_model=CreditsMeResponse)
+def credits_me(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CreditsMeResponse:
+    settings = get_settings()
+    maybe_refill_plan(db, user)
+    db.refresh(user)
+    wallet = get_or_create_wallet(db, user.id)
+    db.commit()
+    packs, plans = _packs(), _plans()
     plan = (user.plan or "free").lower()
     if plan not in PLAN_IDS:
         plan = "free"

@@ -112,3 +112,14 @@ def test_only_admins(client):
     assert client.get("/api/v1/admin/pricing", headers=user).status_code == 403
     res = client.put("/api/v1/admin/pricing", headers=user, json={"prices": {"plan:starter": 1.0}})
     assert res.status_code == 403
+
+
+def test_public_catalog_shows_current_prices_without_sign_in(client):
+    client.put("/api/v1/admin/pricing", headers=_admin(client), json={"prices": {"plan:starter": 19.0}})
+    res = client.get("/api/v1/credits/catalog")  # no Authorization header
+    assert res.status_code == 200, res.text
+    data = res.json()
+    me = client.get("/api/v1/credits/me", headers=_register(client, "catalog-check@example.com")).json()
+    assert data["plans"] == me["plans"] and data["packs"] == me["packs"]
+    assert next(p for p in data["plans"] if p["id"] == "starter")["price_usd"] == 19.0
+    assert "balance" not in data and "service_grants" not in data  # nothing account-specific

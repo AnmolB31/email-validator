@@ -9,3 +9,6 @@ os.environ["RATE_LIMIT_PER_MINUTE"] = "100000"
 # Most suites sign up and use services straight away; the email verification
 # gate itself is covered in test_email_verification.py (which turns it on).
 os.environ["REQUIRE_EMAIL_VERIFICATION"] = "false"
+# CAPTCHA off for the suite (test_captcha.py turns it on), even if a local .env sets keys
+os.environ["TURNSTILE_SITE_KEY"] = ""
+os.environ["TURNSTILE_SECRET_KEY"] = ""

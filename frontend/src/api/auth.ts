@@ -31,6 +31,8 @@ export type TokenResponse = {
 export type AuthConfig = {
   google_client_id: string | null;
   password_reset_enabled: boolean;
+  /** Cloudflare Turnstile site key; null = no CAPTCHA */
+  turnstile_site_key?: string | null;
 };
 
 export type UsersListResponse = {
@@ -83,11 +85,12 @@ export async function register(
   email: string,
   username: string,
   password: string,
-  full_name: string
+  full_name: string,
+  captcha_token?: string | null
 ): Promise<TokenResponse> {
   const data = await apiRequest<TokenResponse>("/api/v1/auth/register", {
     method: "POST",
-    body: JSON.stringify({ email, username, password, full_name }),
+    body: JSON.stringify({ email, username, password, full_name, captcha_token }),
   });
   setStoredToken(data.access_token);
   return data;
@@ -363,10 +366,10 @@ export async function googleSignIn(credential: string): Promise<TokenResponse> {
   return data;
 }
 
-export async function requestPasswordReset(email: string): Promise<string> {
+export async function requestPasswordReset(email: string, captcha_token?: string | null): Promise<string> {
   const data = await apiRequest<{ message: string }>("/api/v1/auth/forgot-password", {
     method: "POST",
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({ email, captcha_token }),
   });
   return data.message;
 }

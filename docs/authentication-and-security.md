@@ -120,6 +120,7 @@ Row-level: every `verifications` / `bulk_jobs` row tagged `org_id`.
 - [x] Security headers (basic)
 - [x] Global exception handler without stack traces to clients
 - [x] Upload size/row caps
+- [x] CAPTCHA (Cloudflare Turnstile) on sign-up and "forgot password", when `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` are set; the server checks every token with Cloudflare
 
 ### Required before broad production
 - [ ] Auth on all mutating `/api/v1` routes

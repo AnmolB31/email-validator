@@ -206,3 +206,10 @@ export async function adminUpdatePricing(prices: Record<string, number | null>):
     body: JSON.stringify({ prices }),
   });
 }
+
+export type PublicCatalog = Pick<CreditsMe, "refund_unknown" | "packs" | "plans" | "enterprise" | "comparison_rows">;
+
+/** Plans and packs with current prices; no sign-in needed (the website's pricing). */
+export async function fetchPublicCatalog(): Promise<PublicCatalog> {
+  return apiRequest("/api/v1/credits/catalog");
+}

@@ -29,7 +29,8 @@ type AuthContextValue = {
     email: string,
     username: string,
     password: string,
-    fullName: string
+    fullName: string,
+    captchaToken?: string | null
   ) => Promise<AuthUser>;
   logout: () => void;
   refresh: () => Promise<void>;
@@ -88,8 +89,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const register = useCallback(
-    async (email: string, username: string, password: string, fullName: string) => {
-      const data = await apiRegister(email, username, password, fullName);
+    async (email: string, username: string, password: string, fullName: string, captchaToken?: string | null) => {
+      const data = await apiRegister(email, username, password, fullName, captchaToken);
       setUser(data.user);
       return data.user;
     },

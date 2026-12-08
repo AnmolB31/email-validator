@@ -1,5 +1,6 @@
 import { FormEvent, useState } from "react";
 import { AuthShell } from "../components/AuthShell";
+import { Captcha, useCaptchaSiteKey } from "../components/Captcha";
 import { GoogleSignInButton } from "../components/GoogleSignInButton";
 import { PasswordRules } from "../components/PasswordRules";
 import { Link, Navigate, useNavigate } from "react-router-dom";
@@ -15,6 +16,9 @@ export function Register() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const captchaSiteKey = useCaptchaSiteKey();
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
 
   if (!loading && user) return <Navigate to="/" replace />;
 
@@ -23,10 +27,11 @@ export function Register() {
     setSubmitting(true);
     setError(null);
     try {
-      await register(email.trim(), username.trim(), password, fullName.trim());
+      await register(email.trim(), username.trim(), password, fullName.trim(), captchaToken);
       navigate("/", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration failed");
+      setCaptchaReset((n) => n + 1); // a CAPTCHA token works once
     } finally {
       setSubmitting(false);
     }
@@ -103,9 +108,15 @@ export function Register() {
             <PasswordRules password={password} />
           </label>
 
+          <Captcha siteKey={captchaSiteKey} action="signup" onToken={setCaptchaToken} resetSignal={captchaReset} />
+
           {error ? <p className="alert alert-error">{error}</p> : null}
 
-          <button type="submit" className="btn-primary w-full justify-center" disabled={submitting}>
+          <button
+            type="submit"
+            className="btn-primary w-full justify-center"
+            disabled={submitting || captchaSiteKey === undefined || (!!captchaSiteKey && !captchaToken)}
+          >
             {submitting ? "Creating…" : "Create account"}
           </button>
         </form>

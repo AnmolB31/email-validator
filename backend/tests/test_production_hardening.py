@@ -106,3 +106,19 @@ def test_brevo_api_transport(monkeypatch):
     assert kw["json"]["to"] == [{"email": "to@example.com"}]
     monkeypatch.setattr(mailer.httpx, "post", lambda url, **kw: Res(401))
     assert mailer.send_email_now("to@example.com", "Hi", "text") is False
+
+
+def test_production_warns_when_only_one_captcha_key_is_set():
+    strong = "x" * 40
+    s = Settings(
+        app_env="production",
+        database_url="postgresql+psycopg://u:p@h/db",
+        jwt_secret=strong,
+        data_encryption_key=strong + "y",
+        engagement_webhook_secret=strong + "z",
+        seed_admin_password="S0me-Long-Admin-Passw0rd!",
+        mail_smtp_host="smtp.example.com",
+        turnstile_site_key="site-only",
+    )
+    problems = validate_production_settings(s)
+    assert len(problems) == 1 and "TURNSTILE_SECRET_KEY" in problems[0] and problems[0].startswith("WARNING")

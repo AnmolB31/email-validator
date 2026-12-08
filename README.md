@@ -84,9 +84,14 @@ All three work out of the box in development (emails are printed in the API log 
 | Feature | Setting | Where to get it |
 |---|---|---|
 | Google sign-in | `GOOGLE_CLIENT_ID` | Google Cloud Console → APIs & Services → Credentials → OAuth client ID (Web). Add your site (and `http://localhost:5173`) under *Authorized JavaScript origins*. Without it the Google button is hidden. |
+| CAPTCHA on sign-up and "forgot password" | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Free at dash.cloudflare.com → Turnstile → Add widget (hostname = your domain). Set both or neither; without them there is no CAPTCHA. Cloudflare's test keys for local use are in `backend/.env.example`. |
 | Verification + password reset emails | `MAIL_SMTP_HOST`, `MAIL_SMTP_PORT`, `MAIL_SMTP_USERNAME`, `MAIL_SMTP_PASSWORD`, `MAIL_FROM` | Any SMTP relay (Brevo, SendGrid, Mailgun, SES, Postmark, or Google Workspace with an app password). Without it, in development the reset link is printed in the API log. |
 
 New email/password sign-ups must click the emailed link before they can use any service (`REQUIRE_EMAIL_VERIFICATION=true`, the default). Google sign-ups, admin-created accounts and accounts that existed before the upgrade are already verified; an admin can also verify a customer from the Users page.
+
+### Public website and SEO
+
+Visitors who are not signed in see the public website at `/` (features, live pricing from `GET /api/v1/credits/catalog`, API overview, FAQ); signed-in users still get their dashboard there. For the page's canonical link, social-preview tags (`public/og-image.png`), `robots.txt` and `sitemap.xml`, build the frontend with `VITE_SITE_URL=https://your-domain` (the Hostinger `docker-compose.yml` passes `https://${DOMAIN}` automatically; on Netlify set it under Site settings → Environment variables).
 
 Run `python -m alembic upgrade head` after pulling (adds `users.google_sub`, `users.email_verified_at`, `password_reset_tokens` and `email_verification_tokens`).
 

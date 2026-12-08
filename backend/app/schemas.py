@@ -23,6 +23,7 @@ class RegisterRequest(BaseModel):
     username: str = Field(..., min_length=3, max_length=30)
     password: str = Field(..., min_length=8, max_length=128)
     full_name: str = Field(..., min_length=2, max_length=120)
+    captcha_token: str | None = Field(default=None, max_length=4096)
 
     @field_validator("username")
     @classmethod
@@ -57,6 +58,7 @@ class GoogleAuthRequest(BaseModel):
 
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr
+    captcha_token: str | None = Field(default=None, max_length=4096)
 
 
 class ResetTokenRequest(BaseModel):
@@ -79,6 +81,7 @@ class MessageResponse(BaseModel):
 class AuthConfigResponse(BaseModel):
     google_client_id: str | None = None
     password_reset_enabled: bool = True
+    turnstile_site_key: str | None = None
 
 
 class UserPublic(BaseModel):
@@ -263,6 +266,16 @@ class CreditsMeResponse(BaseModel):
     comparison_rows: list[ComparisonRow] = []
     service_grants: dict[str, bool]
     service_catalog: list[ServiceCatalogItem]
+
+
+class PublicCatalogResponse(BaseModel):
+    """Plans and packs for visitors who are not signed in (the website's pricing)."""
+
+    refund_unknown: bool
+    packs: list[CreditPackInfo]
+    plans: list[PlanInfo]
+    enterprise: EnterpriseOffer | None = None
+    comparison_rows: list[ComparisonRow] = []
 
 
 class AdminServiceGrantsRequest(BaseModel):

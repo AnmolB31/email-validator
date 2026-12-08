@@ -51,6 +51,10 @@ services:
         sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false
+      - key: TURNSTILE_SITE_KEY # CAPTCHA (Cloudflare Turnstile); set both or neither
+        sync: false
+      - key: TURNSTILE_SECRET_KEY
+        sync: false
       - key: BREVO_API_KEY
         sync: false
       - key: MAIL_FROM # e.g. Vali-Mail <your-verified-sender@gmail.com>

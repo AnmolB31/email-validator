@@ -36,7 +36,11 @@ services:
         condition: service_healthy
 
   web:
-    build: ../../frontend
+    build:
+      context: ../../frontend
+      args:
+        # Full site address for SEO tags, robots.txt and sitemap.xml
+        SITE_URL: https://${DOMAIN:?set DOMAIN in .env}
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN in .env}

@@ -1,7 +1,10 @@
+import { lazy } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { ErrorPage } from "../components/ErrorPage";
 import { LoadingSpinner } from "../components/LoadingSpinner";
 import { useAuth } from "./AuthContext";
+
+const Landing = lazy(() => import("../pages/Landing").then((mod) => ({ default: mod.Landing })));
 
 export function ProtectedRoute({ adminOnly = false }: { adminOnly?: boolean }) {
   const { user, loading, unreachable, isAdmin } = useAuth();
@@ -28,6 +31,8 @@ export function ProtectedRoute({ adminOnly = false }: { adminOnly?: boolean }) {
   }
 
   if (!user) {
+    // Visitors who are not signed in see the public website on the home page
+    if (!adminOnly && location.pathname === "/") return <Landing />;
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
 

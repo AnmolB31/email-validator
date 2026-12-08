@@ -21,6 +21,7 @@ from app.schemas import (
     UserPublic,
 )
 from app.services.account_events import record_event
+from app.services.captcha import captcha_site_key, verify_captcha
 from app.services.account_validation import (
     assert_unique_email,
     assert_unique_username,
@@ -92,6 +93,7 @@ def register(
     request: Request,
     db: Session = Depends(get_db),
 ) -> TokenResponse:
+    verify_captcha(payload.captcha_token, _client_meta(request)[0])
     email = payload.email  # already normalized by schema validator
     username = payload.username
     full_name = payload.full_name
@@ -188,6 +190,7 @@ def auth_config() -> AuthConfigResponse:
     return AuthConfigResponse(
         google_client_id=settings.google_client_id.strip() or None,
         password_reset_enabled=True,
+        turnstile_site_key=captcha_site_key(),
     )
 
 
@@ -289,6 +292,7 @@ def forgot_password(
 ) -> MessageResponse:
     # Same answer whether or not the account exists (no account enumeration)
     ip, _ = _client_meta(request)
+    verify_captcha(payload.captcha_token, ip)
     request_password_reset(db, str(payload.email), ip=ip)
     return MessageResponse(message=FORGOT_MESSAGE)
 
