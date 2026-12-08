@@ -1,19 +1,14 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { ChecksMarquee, LiveCheckDemo } from "./AuthShowcase";
 import { Logo } from "./Logo";
 import { ThemeToggle } from "./ThemeToggle";
-
-const POINTS = [
-  "Verify single emails, batches of 200, or lists of 50,000",
-  "Syntax, domain, MX, mailbox, catch-all and disposable checks",
-  "Excel and CSV results split into valid, risky and invalid",
-];
 
 /** Shared layout for sign-in and sign-up. */
 export function AuthShell({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
     <div className="grid min-h-screen bg-[var(--bg)] lg:grid-cols-2">
-      <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-line bg-[var(--bg-soft)] p-12 lg:flex">
+      <aside className="relative hidden flex-col justify-between gap-10 overflow-hidden border-r border-line bg-[var(--bg-soft)] p-12 lg:flex">
         <Link to="/" className="flex items-center gap-2" aria-label="Vali-Mail home">
           <Logo className="h-8 w-8" />
           <span className="text-lg font-bold tracking-tight text-ink">Vali-Mail</span>
@@ -21,18 +16,20 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
         <div className="max-w-md">
           <p className="page-eyebrow">Email verification</p>
           <h2 className="mt-3 text-4xl font-bold leading-tight tracking-tight text-ink">
-            Clean lists. Fewer bounces. Better sender reputation.
+            We ask the mail server, so you don&apos;t have to guess.
           </h2>
-          <ul className="mt-8 space-y-3">
-            {POINTS.map((p) => (
-              <li key={p} className="flex gap-3 text-sm text-ink-soft">
-                <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]" />
-                {p}
-              </li>
-            ))}
-          </ul>
+          <p className="mt-4 text-ink-soft">
+            Vali-Mail checks each address the way a real sender would: it finds the domain&apos;s mail server, asks
+            whether the mailbox exists, and hangs up before anything is delivered.
+          </p>
+          <div className="mt-8">
+            <LiveCheckDemo />
+          </div>
         </div>
-        <p className="text-xs text-ink-mute">© {new Date().getFullYear()} Vali-Mail</p>
+        <div className="space-y-5">
+          <ChecksMarquee />
+          <p className="text-xs text-ink-mute">© {new Date().getFullYear()} Vali-Mail</p>
+        </div>
       </aside>
 
       <main className="flex flex-col">
