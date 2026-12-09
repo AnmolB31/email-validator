@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { fetchPublicCatalog, type PublicCatalog } from "../api/credits";
 import { getApiBase } from "../api/http";
 import { LiveCheckDemo } from "../components/AuthShowcase";
+import { Doodle } from "../components/Doodle";
 import { LandingFooter } from "../components/LandingFooter";
 import { LandingHeader } from "../components/LandingHeader";
 import { LoadingSpinner } from "../components/LoadingSpinner";
@@ -28,10 +29,18 @@ const BAND = [
 ];
 
 const NUMBERS = [
-  { value: 50000, label: "addresses in one upload" },
-  { value: 200, label: "addresses in one API call" },
-  { value: 8, label: "checks behind every result" },
-  { value: 0, label: "emails sent to the people you check" },
+  {
+    value: 50000,
+    label: "Addresses per upload",
+    text: "Drop in a CSV or Excel file and get the whole list back, sorted.",
+  },
+  { value: 200, label: "Addresses per API call", text: "Verify straight from your sign-up form, CRM or backend." },
+  {
+    value: 8,
+    label: "Checks on every address",
+    text: "From the spelling to the mailbox itself, so every verdict is earned.",
+  },
+  { value: 0, label: "Emails sent to your list", text: "We hang up before a message is ever delivered." },
 ];
 
 const FEATURES = [
@@ -386,7 +395,8 @@ export function Landing() {
         <PhraseBand />
 
         {/* Why it matters */}
-        <section className="mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
+        <section className="relative mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
+          <Doodle name="meditating" className="absolute right-6 top-24 hidden w-80 lg:block" />
           <div ref={statementRef} className={`reveal ${statementShown ? "is-shown" : ""} max-w-4xl`}>
             <p className="page-eyebrow">Why it matters</p>
             <h2 className="mt-4 text-4xl font-extrabold leading-[1.06] tracking-[-0.015em] sm:text-6xl">
@@ -399,15 +409,37 @@ export function Landing() {
               spam, or your email provider pauses your account. Checking an address costs a fraction of a cent.
             </p>
           </div>
-          <Reveal className="mt-16 grid grid-cols-2 gap-x-6 gap-y-10 border-t border-[var(--line)] pt-10 lg:grid-cols-4">
-            {NUMBERS.map((n) => (
-              <div key={n.label}>
-                <p className="text-4xl font-extrabold tabular-nums tracking-tight sm:text-5xl">
-                  <CountUp to={n.value} />
-                </p>
-                <p className="mt-2 max-w-[14rem] text-sm text-[var(--ink-mute)]">{n.label}</p>
-              </div>
-            ))}
+          <Reveal className="mt-16">
+            {/* One rail across the row (wide screens); each stat sits on a dot */}
+            <div className="relative hidden h-px lg:block">
+              <span className="draw-line absolute inset-0 bg-[var(--line)]" />
+            </div>
+            <div className="grid grid-cols-2 gap-x-6 gap-y-8 lg:grid-cols-4 lg:gap-x-0 lg:gap-y-0">
+              {NUMBERS.map((n, i) => (
+                <div
+                  key={n.label}
+                  className={`group relative border-t border-[var(--line)] pb-4 pt-8 lg:border-t-0 lg:px-8 lg:first:pl-0 ${
+                    i ? "lg:border-l" : ""
+                  }`}
+                >
+                  <span
+                    aria-hidden
+                    className={`line-dot absolute -top-[4.5px] left-0 h-2 w-2 rounded-full bg-[var(--accent)] ${i ? "lg:left-8" : ""}`}
+                    style={{ transitionDelay: `${0.5 + i * 0.22}s` }}
+                  />
+                  <p className="text-xs font-semibold tabular-nums tracking-[0.18em] text-[var(--accent)]">
+                    {String(i + 1).padStart(2, "0")}
+                  </p>
+                  <p className="mt-3 text-4xl font-extrabold tabular-nums tracking-[-0.02em] transition-transform duration-300 group-hover:-translate-y-0.5 sm:text-5xl lg:text-6xl">
+                    <span className={i === NUMBERS.length - 1 ? "text-gradient" : ""}>
+                      <CountUp to={n.value} />
+                    </span>
+                  </p>
+                  <p className="mt-3 text-xs font-semibold uppercase leading-relaxed tracking-[0.16em]">{n.label}</p>
+                  <p className="mt-2 max-w-[15rem] text-sm leading-relaxed text-[var(--ink-mute)]">{n.text}</p>
+                </div>
+              ))}
+            </div>
           </Reveal>
         </section>
 
@@ -604,6 +636,7 @@ export function Landing() {
                   </a>
                 </div>
               </div>
+              <Doodle name="sitting-reading" className="mt-8 hidden w-72 lg:block" />
             </div>
           </Reveal>
 
@@ -614,12 +647,13 @@ export function Landing() {
 
         {/* Call to action */}
         <section className="mx-auto max-w-6xl px-4 pb-24 sm:px-6">
-          <Reveal className="on-ink rounded-[var(--radius-xl)] bg-[var(--ink)] px-8 py-14 text-[var(--bg)] sm:px-14 sm:py-16">
-            <h2 className="max-w-3xl text-4xl font-extrabold leading-[1.08] tracking-[-0.01em] sm:text-5xl">
+          <Reveal className="on-ink relative overflow-hidden rounded-[var(--radius-xl)] bg-[var(--ink)] px-8 py-14 text-[var(--bg)] sm:px-14 sm:py-16">
+            <Doodle name="strolling" inverse className="absolute -bottom-6 right-4 hidden w-80 md:block lg:right-10 lg:w-[22rem]" />
+            <h2 className="relative max-w-2xl text-4xl font-extrabold leading-[1.08] tracking-[-0.01em] sm:text-5xl">
               Your list is only as good as its <Em>worst address.</Em>
             </h2>
-            <p className="mt-5 max-w-xl text-lg opacity-75">Check it before your next send. The first checks are on us.</p>
-            <Link to="/register" className="btn-primary mt-9 inline-flex">
+            <p className="relative mt-5 max-w-xl text-lg opacity-75">Check it before your next send. The first checks are on us.</p>
+            <Link to="/register" className="btn-primary relative mt-9 inline-flex">
               Start free
             </Link>
           </Reveal>

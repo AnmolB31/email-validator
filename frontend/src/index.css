@@ -714,3 +714,19 @@ html[data-theme="dark"] .on-ink { --grad: linear-gradient(100deg, #0f766e 0%, #0
   .text-gradient, .glow, .sparkle, .line-dot::after, .plan-glow { animation: none; }
   .draw-line, .line-dot { transition: none; }
 }
+
+/* Hand-drawn people (components/Doodle.tsx): faded and floating, never louder than the text */
+.doodle { pointer-events: none; user-select: none; color: var(--ink); opacity: 0.5; animation: doodle-float 7s ease-in-out infinite; }
+html[data-theme="dark"] .doodle { opacity: 0.38; }
+.doodle svg { display: block; width: 100%; height: auto; }
+.doodle .d-line { fill: currentColor; }
+.doodle .d-accent { fill: var(--accent); }
+.doodle-inverse { color: var(--bg); opacity: 0.55; }
+html[data-theme="dark"] .doodle-inverse { opacity: 0.5; }
+@keyframes doodle-float {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-8px) rotate(-0.6deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .doodle { animation: none; }
+}
