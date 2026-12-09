@@ -56,6 +56,8 @@ export type CreditsMe = {
   /** Subscription credits inside balance; expire only after a cancellation */
   plan_credits?: number;
   plan_credits_expire_at?: string | null;
+  /** Most email rows one bulk file may hold for this account */
+  bulk_max_rows?: number;
   refund_unknown: boolean;
   prices: Record<string, number>;
   packs: CreditPack[];

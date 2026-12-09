@@ -358,6 +358,21 @@ def get_balance(db: Session, user_id: int) -> int:
     return wallet.balance
 
 
+def bulk_row_limit(db: Session, user: User) -> int:
+    """Most email rows one bulk file may hold for this account.
+
+    The Free plan's smaller limit applies while the account only has its monthly free credits.
+    Credits above that allotment (an admin grant or a pack, see _reset_free_credits) may be
+    spent on files up to the full limit; the upfront charge still needs enough credits.
+    """
+    s = get_settings()
+    if (user.plan or "free").lower() != "free":
+        return s.bulk_max_rows
+    if get_or_create_wallet(db, user.id).balance > s.plan_free_credits:
+        return s.bulk_max_rows
+    return min(s.free_bulk_max_rows, s.bulk_max_rows)
+
+
 def ensure_credits(db: Session, user: User, cost: int) -> CreditWallet:
     if cost < 0:
         raise HTTPException(status_code=400, detail="Invalid credit cost")

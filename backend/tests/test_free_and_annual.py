@@ -92,6 +92,29 @@ def test_free_bulk_file_limited_to_1000_rows(client: TestClient):
     assert _balance(client, headers) == 5  # nothing charged
 
 
+def test_granted_credits_unlock_large_free_files(client: TestClient):
+    # Admin-granted credits above the 250 free ones may be spent on big files on the Free plan
+    headers = _register(client, "freegrant@example.com")
+    uid = _user_id(client, headers)
+    assert client.get("/api/v1/credits/me", headers=headers).json()["bulk_max_rows"] == 1_000
+    res = client.post(
+        "/api/v1/admin/credits/grant-pack",
+        headers=_admin(client),
+        json={"user_id": uid, "pack_id": "topup_1500"},
+    )
+    assert res.status_code == 200, res.text
+    assert client.get("/api/v1/credits/me", headers=headers).json()["bulk_max_rows"] == 50_000
+
+    rows = "email\n" + "".join(f"g{i}@example.com\n" for i in range(1_200))
+    res = client.post(
+        "/api/v1/bulk",
+        headers=headers,
+        files={"file": ("list.csv", rows.encode(), "text/csv")},
+    )
+    assert res.status_code in (200, 201, 202), res.text
+    assert _balance(client, headers) == 1_505 - 1_200  # paid from the granted credits
+
+
 def test_row_limit_only_applies_when_given():
     rows = ("email\n" + "".join(f"u{i}@example.com\n" for i in range(1_001))).encode()
     assert len(parse_email_list(rows)) == 1_001

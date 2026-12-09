@@ -23,6 +23,7 @@ type CreditsContextValue = {
   refundUnknown: boolean;
   planCredits: number;
   planCreditsExpireAt: string | null;
+  bulkMaxRows: number | null;
   loading: boolean;
   refresh: () => Promise<void>;
   outOfCredits: boolean;
@@ -85,6 +86,7 @@ export function CreditsProvider({ children }: { children: ReactNode }) {
       refundUnknown: data?.refund_unknown ?? true,
       planCredits: data?.plan_credits ?? 0,
       planCreditsExpireAt: data?.plan_credits_expire_at ?? null,
+      bulkMaxRows: data?.bulk_max_rows ?? null,
       loading: (loading || (user != null && attemptedFor !== user)) && data == null,
       refresh,
       outOfCredits: data != null && data.balance <= 0,

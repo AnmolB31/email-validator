@@ -21,6 +21,7 @@ from app.schemas import (
 from app.services.credits import (
     PLAN_COMPARISON_ROWS,
     PLAN_IDS,
+    bulk_row_limit,
     enterprise_offer,
     get_or_create_wallet,
     maybe_refill_plan,
@@ -104,6 +105,7 @@ def credits_me(
         plan_period_days=settings.plan_period_days,
         plan_credits=wallet.plan_balance,
         plan_credits_expire_at=plan_credits_expire_at(user) if wallet.plan_balance else None,
+        bulk_max_rows=bulk_row_limit(db, user),
         refund_unknown=settings.credit_refund_unknown,
         prices=pricing_catalog(),
         packs=packs,

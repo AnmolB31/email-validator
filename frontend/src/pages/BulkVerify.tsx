@@ -62,7 +62,7 @@ function baseName(filename: string): string {
 }
 
 export function BulkVerify() {
-  const { outOfCredits, plan, refresh: refreshCredits } = useCredits();
+  const { outOfCredits, plan, bulkMaxRows, refresh: refreshCredits } = useCredits();
   const [file, setFile] = useState<File | null>(null);
   const [dragging, setDragging] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -272,7 +272,11 @@ export function BulkVerify() {
         eyebrow="Bulk"
         title="Bulk verification"
         description={`Upload a CSV, TXT or Excel file with up to ${
-          plan === "free" ? "1,000 emails on the Free plan" : "50,000 emails"
+          bulkMaxRows != null
+            ? `${bulkMaxRows.toLocaleString("en-US")} emails${plan === "free" && bulkMaxRows < 50_000 ? " on the Free plan" : ""}`
+            : plan === "free"
+              ? "1,000 emails on the Free plan"
+              : "50,000 emails"
         }. Duplicates are removed automatically and you can leave this page while it runs.`}
       />
 

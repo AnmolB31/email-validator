@@ -1,6 +1,6 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { PageHeader } from "../components/PageHeader";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { verifyEmail } from "../api/client";
 import { LoadingSpinner } from "../components/LoadingSpinner";
 import { StatusBadge } from "../components/StatusBadge";
@@ -48,14 +48,14 @@ export function Verify() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<VerifyResponse | null>(null);
+  const navigate = useNavigate();
+  const autoStarted = useRef(false);
 
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (!email.trim() || loading || outOfCredits) return;
+  async function run(address: string) {
     setLoading(true);
     setError(null);
     try {
-      setResult(await verifyEmail(email.trim()));
+      setResult(await verifyEmail(address));
       await refreshCredits();
     } catch (err) {
       setResult(null);
@@ -65,6 +65,22 @@ export function Verify() {
       setLoading(false);
     }
   }
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!email.trim() || loading || outOfCredits) return;
+    void run(email.trim());
+  }
+
+  // An address sent from the dashboard is checked straight away, exactly once: the ref covers
+  // React's double effect in development, and clearing the history state stops a refresh or
+  // Back from checking (and charging) it again.
+  useEffect(() => {
+    if (!initialEmail.trim() || autoStarted.current) return;
+    autoStarted.current = true;
+    navigate(location.pathname, { replace: true, state: null });
+    void run(initialEmail.trim());
+  }, []);
 
   return (
     <div className="space-y-6">

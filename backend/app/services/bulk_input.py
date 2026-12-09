@@ -157,7 +157,7 @@ def parse_email_list(
     if len(emails) > max_rows:
         detail = f"File exceeds maximum of {max_rows} rows"
         if max_rows < settings.bulk_max_rows:
-            detail += " on the Free plan. Upgrade your plan for larger files"
+            detail += " on the Free plan. Upgrade your plan or add credits for larger files"
         raise HTTPException(status_code=400, detail=detail)
     return emails
 

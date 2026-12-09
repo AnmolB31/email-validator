@@ -42,7 +42,7 @@ from app.services.bulk_results import (
     write_xlsx,
     write_zip,
 )
-from app.services.credits import cost_for, credit, debit, refund_unknown
+from app.services.credits import bulk_row_limit, cost_for, credit, debit, refund_unknown
 from app.services.outbound_webhooks import (
     CallbackUrlError,
     send_job_webhook,
@@ -496,12 +496,7 @@ async def create_bulk_job(
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
 
-    free = (user.plan or "free").lower() == "free"
-    emails = parse_email_list(
-        content,
-        file.filename,
-        max_rows=min(get_settings().free_bulk_max_rows, get_settings().bulk_max_rows) if free else None,
-    )
+    emails = parse_email_list(content, file.filename, max_rows=bulk_row_limit(db, user))
     unique_emails = dedupe(emails)
     duplicates_removed = len(emails) - len(unique_emails)
 

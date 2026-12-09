@@ -263,6 +263,8 @@ class CreditsMeResponse(BaseModel):
     # Subscription credits inside `balance`, and when they expire (only after a cancellation)
     plan_credits: int = 0
     plan_credits_expire_at: datetime | None = None
+    # Most email rows one bulk file may hold for this account (see bulk_row_limit)
+    bulk_max_rows: int
     refund_unknown: bool
     prices: dict[str, int]
     packs: list[CreditPackInfo]
