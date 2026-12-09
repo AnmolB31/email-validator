@@ -77,6 +77,14 @@ class User(Base):
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Two-step sign-in (TOTP authenticator app). The secret is encrypted at rest; it is
+    # set during setup and only counts once mfa_enabled_at is set.
+    mfa_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
+    mfa_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Last 30-second step a code was accepted for: the same code can't be used twice
+    mfa_last_step: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # JSON list of SHA-256 hashes of the unused one-time recovery codes
+    mfa_recovery_codes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=_utcnow,
@@ -613,3 +621,18 @@ class NewsletterSubscriber(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, server_default=func.now(), nullable=False
     )
+
+
+class LoginThrottle(Base):
+    """Failed sign-in attempts per email, per IP address and per two-step challenge.
+
+    Keyed by a SHA-256 of e.g. "email:ann@example.com", so the table never stores the
+    address itself and an email with no account is throttled exactly like a real one.
+    """
+
+    __tablename__ = "login_throttles"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    window_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

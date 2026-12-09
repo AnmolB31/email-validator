@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import {
   adminQueryUser,
+  adminResetMfa,
   deleteUser,
   fetchUserServices,
   updateUser,
@@ -24,6 +25,7 @@ import { CurrencySelect } from "./CurrencySelect";
 import { KpiGrid, KpiTile } from "./KpiTile";
 import { LoadingSpinner } from "./LoadingSpinner";
 import { Modal } from "./Modal";
+import { PasswordInput } from "./PasswordInput";
 
 type Tab = "access" | "plan" | "services" | "danger";
 
@@ -49,6 +51,7 @@ export function AdminUserManageModal({ user, onClose, onUpdated, onDeleted }: Pr
   const [username, setUsername] = useState(user.username || "");
   const [fullName, setFullName] = useState(user.full_name || "");
   const [password, setPassword] = useState("");
+  const [resetMfaOpen, setResetMfaOpen] = useState(false);
   const [deleteReason, setDeleteReason] = useState("");
   const [deleteConfirm, setDeleteConfirm] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -172,6 +175,22 @@ export function AdminUserManageModal({ user, onClose, onUpdated, onDeleted }: Pr
       await onUpdated();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Update failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resetTwoStep() {
+    setResetMfaOpen(false);
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await adminResetMfa(user.id);
+      setMessage("Two-step sign-in turned off and the user was signed out everywhere");
+      await onUpdated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Reset failed");
     } finally {
       setBusy(false);
     }
@@ -412,9 +431,8 @@ export function AdminUserManageModal({ user, onClose, onUpdated, onDeleted }: Pr
                   </label>
                   <label className="block space-y-1.5 sm:col-span-2">
                     <span className="field-label">New password (optional)</span>
-                    <input
+                    <PasswordInput
                       className="input"
-                      type="password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       minLength={8}
@@ -423,7 +441,7 @@ export function AdminUserManageModal({ user, onClose, onUpdated, onDeleted }: Pr
                       autoComplete="new-password"
                     />
                     <span className="field-hint">
-                      If set: 8+ chars with upper, lower, number, and special character.
+                      If set: 8–128 characters. Common or easy-to-guess passwords are refused.
                     </span>
                   </label>
                   <label className="block space-y-1.5">
@@ -463,6 +481,16 @@ export function AdminUserManageModal({ user, onClose, onUpdated, onDeleted }: Pr
                         Mark as verified
                       </button>
                     ) : null}
+                  </div>
+                ) : null}
+                {user.mfa_enabled ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--line)] px-3 py-2 text-sm">
+                    <span className="text-[var(--ink-soft)]">
+                      Two-step sign-in <strong className="text-[var(--ok)]">on</strong>
+                    </span>
+                    <button type="button" className="btn-secondary" onClick={() => setResetMfaOpen(true)} disabled={busy || deleting}>
+                      Reset (lost phone)
+                    </button>
                   </div>
                 ) : null}
                 <div className="flex flex-wrap gap-2">
@@ -780,6 +808,16 @@ export function AdminUserManageModal({ user, onClose, onUpdated, onDeleted }: Pr
         )}
       </Modal>
 
+      <ConfirmDialog
+        open={resetMfaOpen}
+        title="Reset two-step sign-in"
+        message={`Turn off two-step sign-in for ${user.email}? Do this only after confirming who they are. They will be signed out everywhere and can sign in with just their password.`}
+        confirmLabel="Turn it off"
+        tone="danger"
+        busy={busy}
+        onCancel={() => setResetMfaOpen(false)}
+        onConfirm={() => void resetTwoStep()}
+      />
       <ConfirmDialog
         open={confirmOpen}
         title="Confirm permanent delete"

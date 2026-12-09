@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { fetchAuthConfig, type AuthUser } from "../api/auth";
+import { fetchAuthConfig, isMfaChallenge, type AuthUser, type MfaChallenge } from "../api/auth";
 import { useAuth } from "../auth/AuthContext";
 
 // Minimal typings for Google Identity Services (https://accounts.google.com/gsi/client)
@@ -58,20 +58,22 @@ type Props = {
   mode: "signin" | "signup";
   onSuccess: (user: AuthUser) => void;
   onError: (message: string) => void;
+  /** The account uses two-step sign-in: the page asks for the code next */
+  onMfa?: (challenge: MfaChallenge) => void;
 };
 
 /**
  * "Continue with Google". Renders nothing when the server has no
  * GOOGLE_CLIENT_ID configured, so the page still works without it.
  */
-export function GoogleSignInButton({ mode, onSuccess, onError }: Props) {
+export function GoogleSignInButton({ mode, onSuccess, onError, onMfa }: Props) {
   const { loginWithGoogle } = useAuth();
   const ref = useRef<HTMLDivElement>(null);
   const [clientId, setClientId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Keep the latest callbacks without re-initialising Google on every render
-  const handlers = useRef({ onSuccess, onError, loginWithGoogle });
-  handlers.current = { onSuccess, onError, loginWithGoogle };
+  const handlers = useRef({ onSuccess, onError, onMfa, loginWithGoogle });
+  handlers.current = { onSuccess, onError, onMfa, loginWithGoogle };
 
   useEffect(() => {
     let cancelled = false;
@@ -106,8 +108,10 @@ export function GoogleSignInButton({ mode, onSuccess, onError }: Props) {
             }
             setBusy(true);
             try {
-              const user = await handlers.current.loginWithGoogle(res.credential);
-              handlers.current.onSuccess(user);
+              const result = await handlers.current.loginWithGoogle(res.credential);
+              if (!isMfaChallenge(result)) handlers.current.onSuccess(result);
+              else if (handlers.current.onMfa) handlers.current.onMfa(result);
+              else handlers.current.onError("This account uses two-step sign-in. Please continue from the Sign in page.");
             } catch (err) {
               handlers.current.onError(err instanceof Error ? err.message : "Google sign-in failed");
             } finally {

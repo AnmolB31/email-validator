@@ -62,7 +62,7 @@ export function useCaptchaSiteKey(): string | null | undefined {
 type Props = {
   siteKey: string | null | undefined;
   /** What the check protects, shown in Cloudflare's analytics */
-  action: "signup" | "forgot-password";
+  action: "signup" | "forgot-password" | "login";
   onToken: (token: string | null) => void;
   /** Change this number to get a fresh check (a token works only once) */
   resetSignal?: number;

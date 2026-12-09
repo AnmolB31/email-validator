@@ -1,3 +1,4 @@
+import logging
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
@@ -64,6 +65,7 @@ from app.services.credits import (
     get_or_create_wallet,
     grant_pack,
 )
+from app.services import mfa as mfa_service
 from app.services.security import hash_password
 from app.services.service_access import SERVICE_CATALOG, get_user_grants, set_user_grants
 from app.services.revenue import revenue_metrics
@@ -74,6 +76,8 @@ from app.services.user_deletion import (
     load_deleted_metrics,
 )
 from app.services.users_public import user_to_public
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
@@ -377,6 +381,30 @@ def update_user(
 
     db.commit()
     db.refresh(user)
+    return user_to_public(user)
+
+
+@router.post("/users/{user_id}/mfa/reset", response_model=UserPublic)
+def reset_user_mfa(
+    user_id: int,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> UserPublic:
+    """For a user who lost their phone and recovery codes: turn two-step sign-in off
+    and sign them out everywhere. Not for your own account (use Account settings)."""
+    if user_id == admin.id:
+        raise HTTPException(status_code=400, detail="Turn off your own two-step sign-in in Account settings")
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    mfa_service.disable(user)
+    now = datetime.now(timezone.utc)
+    db.query(AuthSession).filter(
+        AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None)
+    ).update({AuthSession.revoked_at: now}, synchronize_session=False)
+    db.commit()
+    db.refresh(user)
+    logger.info("Admin %s reset two-step sign-in for user %s", admin.id, user.id)
     return user_to_public(user)
 
 

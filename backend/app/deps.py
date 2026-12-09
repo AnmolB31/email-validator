@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import AuthSession, User
+from app.services.auth_cookie import COOKIE_NAME, CSRF_HEADER, SAFE_METHODS
 from app.services.api_keys import authenticate_api_key, looks_like_api_key
 from app.services.security import decode_access_token
 
@@ -38,13 +39,22 @@ def get_current_user(
         request.state.auth_via_api_key = True
         return key_user
 
-    if credentials is None or credentials.scheme.lower() != "bearer":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    token = credentials.credentials
+    if credentials is not None and credentials.scheme.lower() == "bearer":
+        token = credentials.credentials
+    else:
+        # The browser app's HttpOnly session cookie
+        token = request.cookies.get(COOKIE_NAME) or ""
+        if not token:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Not authenticated",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        if request.method not in SAFE_METHODS and not request.headers.get(CSRF_HEADER):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Request blocked: missing X-Requested-With header",
+            )
     try:
         payload = decode_access_token(token)
         user_id = int(payload.get("sub", "0"))

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
+import { Breadcrumbs } from "./Breadcrumbs";
 
-/** The one page header used on every screen: eyebrow, title, description, actions. */
+/** The one page header used on every screen: breadcrumbs (or eyebrow), title, description, actions. */
 export function PageHeader({
   eyebrow,
   title,
@@ -15,7 +16,7 @@ export function PageHeader({
   return (
     <div className="flex flex-col gap-4 border-b border-line pb-5 sm:flex-row sm:items-end sm:justify-between">
       <header className="min-w-0">
-        {eyebrow ? <p className="page-eyebrow">{eyebrow}</p> : null}
+        <Breadcrumbs fallback={eyebrow} />
         <h1 className="page-title">{title}</h1>
         {description ? <p className="page-subtitle">{description}</p> : null}
       </header>

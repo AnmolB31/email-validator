@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
+from pathlib import Path
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -11,9 +13,19 @@ from app.models import User
 
 USERNAME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9._-]{2,29}$")
 FULL_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9\s'.-]{0,118}[A-Za-z0-9.]$")
-PASSWORD_RE = re.compile(
-    r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,128}$"
-)
+_COMMON_PASSWORDS_FILE = Path(__file__).resolve().parent.parent / "data" / "common_passwords.txt"
+
+
+@lru_cache(maxsize=1)
+def _common_passwords() -> frozenset[str]:
+    lines = _COMMON_PASSWORDS_FILE.read_text(encoding="utf-8").splitlines()
+    return frozenset(line.strip() for line in lines if line.strip() and not line.startswith("#"))
+
+
+def _is_sequence(text: str) -> bool:
+    """"abcdefgh", "98765432": every character one step from the last."""
+    steps = {ord(b) - ord(a) for a, b in zip(text, text[1:])}
+    return len(steps) == 1 and steps <= {1, -1}
 
 
 def normalize_email(email: str) -> str:
@@ -62,24 +74,21 @@ def validate_email_address_value(email: str) -> str:
 
 
 def validate_password(password: str) -> str:
+    """NIST SP 800-63B: length matters, forced character mixes don't. Any characters
+    (spaces and emoji included) are allowed; common and guessable passwords are not."""
     if len(password) < 8:
         raise ValueError("Password must be at least 8 characters")
     if len(password) > 128:
         raise ValueError("Password must be at most 128 characters")
-    if not PASSWORD_RE.match(password):
-        raise ValueError(
-            "Password must include uppercase, lowercase, a number, and a special character"
-        )
-    common = {
-        "password1!",
-        "password123!",
-        "welcome1!",
-        "qwerty123!",
-        "changeme1!",
-        "letmein1!",
-    }
-    if password.lower() in common:
-        raise ValueError("This password is too common — choose a stronger one")
+    lowered = password.lower()
+    base = re.sub(r"[\d\W_]+$", "", lowered)  # "Sunshine2024!" -> "sunshine"
+    if (
+        lowered in _common_passwords()
+        or base in _common_passwords()
+        or len(set(lowered)) <= 2
+        or _is_sequence(lowered)
+    ):
+        raise ValueError("This password is too common or easy to guess — choose a less predictable one")
     return password
 
 

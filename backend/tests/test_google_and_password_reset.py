@@ -329,7 +329,7 @@ def test_reset_enforces_password_policy(client, monkeypatch):
     email = f"{_uniq('weak')}@example.com"
     _register(client, email)
     token = _request_token(monkeypatch, client, email)
-    res = client.post("/api/v1/auth/reset-password", json={"token": token, "password": "weakpassword"})
+    res = client.post("/api/v1/auth/reset-password", json={"token": token, "password": "sunshine2024"})
     assert res.status_code == 422
 
 

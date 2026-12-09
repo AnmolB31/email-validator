@@ -28,7 +28,23 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+        if get_settings().is_production:
+            # Browsers then refuse plain-HTTP connections to this site for a year
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
+
+
+# Password guessing targets: a much lower per-IP limit than the rest of the API
+AUTH_PATHS = frozenset(
+    {
+        "/api/v1/auth/login",
+        "/api/v1/auth/register",
+        "/api/v1/auth/google",
+        "/api/v1/auth/forgot-password",
+        "/api/v1/auth/reset-password",
+        "/api/v1/auth/mfa/verify",
+    }
+)
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
@@ -77,6 +93,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         limit = getattr(settings, "rate_limit_per_minute", self.limit)
         now = time.time()
         key = self._client_key(request)
+
+        if request.method == "POST" and request.url.path in AUTH_PATHS:
+            key = f"auth:{key}"
+            limit = getattr(settings, "auth_rate_limit_per_minute", 20)
 
         with self._lock:
             self._prune(now)

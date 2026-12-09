@@ -8,6 +8,8 @@ import {
 import { AdminUserManageModal } from "../components/AdminUserManageModal";
 import { LoadingSpinner } from "../components/LoadingSpinner";
 import { Modal } from "../components/Modal";
+import { Breadcrumbs } from "../components/Breadcrumbs";
+import { PasswordInput } from "../components/PasswordInput";
 
 export function AdminUsers() {
   const [items, setItems] = useState<AuthUser[]>([]);
@@ -102,7 +104,7 @@ export function AdminUsers() {
     <div className="space-y-6">
       <header className="flex flex-col gap-4 border-b border-line pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <p className="page-eyebrow">Admin</p>
+          <Breadcrumbs fallback="Admin" />
           <h1 className="page-title">Users</h1>
           <p className="page-subtitle">
             Open a customer to assign plans, grant credits, enable services, or permanently delete
@@ -342,10 +344,9 @@ export function AdminUsers() {
           </label>
           <label className="block space-y-1.5 sm:col-span-2">
             <span className="field-label">Password</span>
-            <input
+            <PasswordInput
               className="input"
               placeholder="Strong password"
-              type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
@@ -353,7 +354,7 @@ export function AdminUsers() {
               maxLength={128}
             />
             <span className="field-hint">
-              8+ chars with upper, lower, number, and special character.
+              8–128 characters. Common or easy-to-guess passwords are refused.
             </span>
           </label>
           {createError ? (

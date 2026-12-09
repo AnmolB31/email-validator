@@ -154,7 +154,7 @@ def test_change_password_requires_current_and_signs_out_other_sessions(client, l
     )
     assert wrong.status_code == 400 and "incorrect" in wrong.json()["detail"]
     weak = client.post(
-        "/api/v1/account/password", headers=h, json={"current_password": PASSWORD, "new_password": "weakpass"}
+        "/api/v1/account/password", headers=h, json={"current_password": PASSWORD, "new_password": "password123"}
     )
     assert weak.status_code == 422
     same = client.post(

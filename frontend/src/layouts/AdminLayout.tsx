@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { LoadingSpinner } from "../components/LoadingSpinner";
 import { Logo } from "../components/Logo";
 import { SignInNotice } from "../components/SignInNotice";
@@ -17,6 +17,7 @@ const ADMIN_NAV = [
 
 export function AdminLayout() {
   const { user, logout } = useAuth();
+  const { pathname } = useLocation();
   const navigate = useNavigate();
 
   function onLogout() {
@@ -119,6 +120,14 @@ export function AdminLayout() {
 
           <main className="page flex-1 px-4 md:px-8">
             <SignInNotice />
+            {user && !user.mfa_enabled && pathname !== "/admin/account" ? (
+              <p className="alert alert-warning mb-4 flex flex-wrap items-center justify-between gap-2">
+                <span>Admin accounts should use two-step sign-in, so a stolen password alone can&apos;t get in.</span>
+                <Link to="/admin/account" className="font-semibold underline underline-offset-4">
+                  Turn it on
+                </Link>
+              </p>
+            ) : null}
             <Suspense fallback={<LoadingSpinner page />}>
               <Outlet />
             </Suspense>

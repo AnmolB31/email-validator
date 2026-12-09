@@ -26,6 +26,7 @@ import { CurrencySelect } from "../../components/CurrencySelect";
 import { KpiGrid, KpiTile } from "../../components/KpiTile";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { useCurrency } from "../../currency/CurrencyContext";
+import { Breadcrumbs } from "../../components/Breadcrumbs";
 
 const STATUS_COLORS: Record<string, string> = {
   valid: "#059669",
@@ -306,7 +307,7 @@ export function AdminAnalyticsPage() {
     <div className="space-y-6">
       <header className="flex flex-col gap-4 border-b border-line pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="page-eyebrow">Admin</p>
+          <Breadcrumbs fallback="Admin" />
           <h1 className="page-title">Analytics</h1>
         </div>
         <div className="flex flex-wrap gap-2">

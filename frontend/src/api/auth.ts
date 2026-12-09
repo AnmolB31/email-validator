@@ -16,6 +16,9 @@ export type AuthUser = {
   email_verified?: boolean;
   has_password?: boolean;
   google_linked?: boolean;
+  /** Two-step sign-in with an authenticator app is on */
+  mfa_enabled?: boolean;
+  mfa_recovery_codes_left?: number;
   created_at: string;
   service_grants?: Record<string, boolean> | null;
 };
@@ -27,6 +30,13 @@ export type TokenResponse = {
   /** One-time message, e.g. "account linked to Google" */
   notice?: string | null;
 };
+
+/** Password accepted; the account uses two-step sign-in, so a code comes next. */
+export type MfaChallenge = { mfa_required: true; mfa_token: string };
+
+export function isMfaChallenge<T extends object>(data: T | MfaChallenge): data is MfaChallenge {
+  return (data as MfaChallenge).mfa_required === true;
+}
 
 export type AuthConfig = {
   google_client_id: string | null;
@@ -74,13 +84,58 @@ export type AdminSessionsResponse = {
   total: number;
 };
 
-export async function login(email: string, password: string): Promise<TokenResponse> {
-  const data = await apiRequest<TokenResponse>("/api/v1/auth/login", {
+export async function login(
+  email: string,
+  password: string,
+  captcha_token?: string | null
+): Promise<TokenResponse | MfaChallenge> {
+  const data = await apiRequest<TokenResponse | MfaChallenge>("/api/v1/auth/login", {
     method: "POST",
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, captcha_token }),
+  });
+  if (!isMfaChallenge(data)) setStoredToken(data.access_token);
+  return data;
+}
+
+/** Second sign-in step: a code from the authenticator app, or a recovery code. */
+export async function verifyMfa(mfa_token: string, code: string): Promise<TokenResponse> {
+  const data = await apiRequest<TokenResponse>("/api/v1/auth/mfa/verify", {
+    method: "POST",
+    body: JSON.stringify({ mfa_token, code }),
   });
   setStoredToken(data.access_token);
   return data;
+}
+
+export type MfaSetup = { secret: string; otpauth_uri: string; qr_svg: string };
+
+export function startMfaSetup(): Promise<MfaSetup> {
+  return apiRequest("/api/v1/auth/mfa/setup", { method: "POST" });
+}
+
+export async function enableMfa(code: string): Promise<string[]> {
+  const data = await apiRequest<{ recovery_codes: string[] }>("/api/v1/auth/mfa/enable", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+  return data.recovery_codes;
+}
+
+export async function newRecoveryCodes(code: string): Promise<string[]> {
+  const data = await apiRequest<{ recovery_codes: string[] }>("/api/v1/auth/mfa/recovery-codes", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+  return data.recovery_codes;
+}
+
+export function disableMfa(code: string): Promise<AuthUser> {
+  return apiRequest("/api/v1/auth/mfa/disable", { method: "POST", body: JSON.stringify({ code }) });
+}
+
+/** Admin: turn off a user's two-step sign-in (lost phone and recovery codes). */
+export function adminResetMfa(userId: number): Promise<AuthUser> {
+  return apiRequest(`/api/v1/admin/users/${userId}/mfa/reset`, { method: "POST" });
 }
 
 export async function register(
@@ -359,12 +414,12 @@ export function fetchAuthConfig(): Promise<AuthConfig> {
   return authConfigPromise;
 }
 
-export async function googleSignIn(credential: string): Promise<TokenResponse> {
-  const data = await apiRequest<TokenResponse>("/api/v1/auth/google", {
+export async function googleSignIn(credential: string): Promise<TokenResponse | MfaChallenge> {
+  const data = await apiRequest<TokenResponse | MfaChallenge>("/api/v1/auth/google", {
     method: "POST",
     body: JSON.stringify({ credential }),
   });
-  setStoredToken(data.access_token);
+  if (!isMfaChallenge(data)) setStoredToken(data.access_token);
   return data;
 }
 

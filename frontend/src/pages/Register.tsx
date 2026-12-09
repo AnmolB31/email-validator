@@ -5,6 +5,7 @@ import { GoogleSignInButton } from "../components/GoogleSignInButton";
 import { PasswordRules } from "../components/PasswordRules";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
+import { PasswordInput } from "../components/PasswordInput";
 
 export function Register() {
   const { user, loading, register } = useAuth();
@@ -95,9 +96,8 @@ export function Register() {
             <span className="field-label">
               Password
             </span>
-            <input
+            <PasswordInput
               className="input"
-              type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required

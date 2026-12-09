@@ -5,6 +5,7 @@ import { setStoredToken } from "../api/http";
 import { AuthShell } from "../components/AuthShell";
 import { LoadingSpinner } from "../components/LoadingSpinner";
 import { PasswordRules, passwordMeetsRules } from "../components/PasswordRules";
+import { PasswordInput } from "../components/PasswordInput";
 
 type Phase = "checking" | "invalid" | "form" | "done";
 
@@ -80,9 +81,8 @@ export function ResetPassword() {
         <form className="space-y-4" onSubmit={onSubmit}>
           <label className="block space-y-1.5">
             <span className="field-label">New password</span>
-            <input
+            <PasswordInput
               className="input"
-              type="password"
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -95,9 +95,8 @@ export function ResetPassword() {
           <PasswordRules password={password} />
           <label className="block space-y-1.5">
             <span className="field-label">Confirm new password</span>
-            <input
+            <PasswordInput
               className="input"
-              type="password"
               autoComplete="new-password"
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}

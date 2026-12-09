@@ -10,6 +10,7 @@ import {
 } from "../../api/auth";
 import { KpiGrid, KpiTile } from "../../components/KpiTile";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
+import { Breadcrumbs } from "../../components/Breadcrumbs";
 
 /** Whether verification results can be mailbox-level, or only syntax/DNS/MX. */
 function MailboxCheckReadiness() {
@@ -135,7 +136,7 @@ export function AdminMonitoringPage() {
   return (
     <div className="space-y-6">
       <header className="border-b border-line pb-5">
-        <p className="page-eyebrow">Admin</p>
+        <Breadcrumbs fallback="Admin" />
         <h1 className="page-title">Monitoring</h1>
         <p className="page-subtitle">
           Aggregate usage and active sessions. Manage access from Users — you do not run product

@@ -9,10 +9,12 @@ import {
   type AccountEvent,
   type AccountProfile,
 } from "../api/account";
+import { disableMfa, enableMfa, newRecoveryCodes, startMfaSetup, type MfaSetup } from "../api/auth";
 import { useAuth } from "../auth/AuthContext";
 import { LoadingSpinner } from "../components/LoadingSpinner";
 import { PageHeader } from "../components/PageHeader";
 import { PasswordRules, passwordMeetsRules } from "../components/PasswordRules";
+import { PasswordInput } from "../components/PasswordInput";
 
 type Status = { kind: "success" | "error" | "info"; text: string } | null;
 
@@ -82,11 +84,12 @@ export function AccountPage() {
       <PageHeader
         eyebrow="Account"
         title="Account settings"
-        description="Update your name, username, email address and password, and review recent security activity."
+        description="Update your name, username, email address and password, turn on two-step sign-in, and review recent security activity."
       />
       <ProfileSection profile={profile} onSaved={apply} />
       <EmailSection profile={profile} onChanged={apply} />
       <PasswordSection profile={profile} onChanged={() => getAccountProfile().then(apply)} />
+      <TwoStepSection profile={profile} onChanged={() => getAccountProfile().then(apply)} />
       <ActivitySection events={profile.events} lastLogin={profile.last_login_at} />
     </div>
   );
@@ -263,9 +266,8 @@ function EmailSection({ profile, onChanged }: { profile: AccountProfile; onChang
           {needsPassword ? (
             <label className="block space-y-1.5">
               <span className="field-label">Current password</span>
-              <input
+              <PasswordInput
                 className="input"
-                type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
@@ -330,9 +332,8 @@ function PasswordSection({ profile, onChanged }: { profile: AccountProfile; onCh
         {hasPassword ? (
           <label className="block space-y-1.5 sm:col-span-2 sm:max-w-[calc(50%-0.5rem)]">
             <span className="field-label">Current password</span>
-            <input
+            <PasswordInput
               className="input"
-              type="password"
               value={current}
               onChange={(e) => setCurrent(e.target.value)}
               required
@@ -342,9 +343,8 @@ function PasswordSection({ profile, onChanged }: { profile: AccountProfile; onCh
         ) : null}
         <label className="block space-y-1.5">
           <span className="field-label">New password</span>
-          <input
+          <PasswordInput
             className="input"
-            type="password"
             value={next}
             onChange={(e) => setNext(e.target.value)}
             required
@@ -355,9 +355,8 @@ function PasswordSection({ profile, onChanged }: { profile: AccountProfile; onCh
         </label>
         <label className="block space-y-1.5">
           <span className="field-label">Confirm new password</span>
-          <input
+          <PasswordInput
             className="input"
-            type="password"
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
             required
@@ -377,6 +376,192 @@ function PasswordSection({ profile, onChanged }: { profile: AccountProfile; onCh
           </button>
         </div>
       </form>
+    </Section>
+  );
+}
+
+function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
+  function download() {
+    const text = `Vali-Mail recovery codes\nEach code works once, if you can't use your authenticator app.\n\n${codes.join("\n")}\n`;
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "vali-mail-recovery-codes.txt";
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+  return (
+    <div className="space-y-3">
+      <p className="alert alert-info">
+        Save these recovery codes somewhere safe (a password manager is ideal). Each one signs you in once if you lose
+        your phone. They won&apos;t be shown again.
+      </p>
+      <ul className="grid grid-cols-2 gap-2 font-mono text-sm sm:grid-cols-5">
+        {codes.map((c) => (
+          <li key={c} className="rounded-lg border border-line bg-surface-soft px-2 py-1.5 text-center">
+            {c}
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="btn-secondary" onClick={download}>
+          Download codes
+        </button>
+        <button type="button" className="btn-primary" onClick={onDone}>
+          I&apos;ve saved them
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Two-step sign-in with an authenticator app (TOTP), plus one-time recovery codes. */
+function TwoStepSection({ profile, onChanged }: { profile: AccountProfile; onChanged: () => Promise<void> }) {
+  const enabled = profile.user.mfa_enabled === true;
+  const isAdmin = profile.user.role === "admin";
+  const [setup, setSetup] = useState<MfaSetup | null>(null);
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const [code, setCode] = useState("");
+  const [action, setAction] = useState<"off" | "codes" | null>(null);
+  const [status, setStatus] = useState<Status>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function run(work: () => Promise<void>, fallback: string) {
+    setBusy(true);
+    setStatus(null);
+    try {
+      await work();
+    } catch (err) {
+      setStatus({ kind: "error", text: message(err, fallback) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const codeInput = (
+    <label className="block space-y-1.5">
+      <span className="field-label">{action === null ? "6-digit code from the app" : "Code from your app (or a recovery code)"}</span>
+      <input
+        className="input max-w-xs font-mono tracking-[0.2em]"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+        maxLength={32}
+        placeholder="123456"
+        required
+      />
+    </label>
+  );
+
+  return (
+    <Section
+      title="Two-step sign-in"
+      description={
+        enabled
+          ? "On. Signing in needs your password and a code from your authenticator app."
+          : `Protect your account with a code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…) as well as your password.${isAdmin ? " Strongly recommended for admin accounts." : ""}`
+      }
+    >
+      {codes ? (
+        <RecoveryCodes
+          codes={codes}
+          onDone={() => {
+            setCodes(null);
+            setStatus({ kind: "success", text: "Two-step sign-in is set up." });
+          }}
+        />
+      ) : setup ? (
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(async () => {
+              const next = await enableMfa(code.trim());
+              setSetup(null);
+              setCode("");
+              setCodes(next);
+              await onChanged();
+            }, "Could not turn on two-step sign-in");
+          }}
+        >
+          <ol className="list-decimal space-y-1 pl-5 text-sm text-ink-mute">
+            <li>Open your authenticator app and add an account.</li>
+            <li>Scan this QR code, or type the setup key.</li>
+            <li>Enter the 6-digit code the app shows.</li>
+          </ol>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+            <img src={setup.qr_svg} alt="QR code for your authenticator app" className="h-44 w-44 rounded-lg border border-line bg-white p-1" />
+            <div className="min-w-0 space-y-1">
+              <p className="field-label">Setup key</p>
+              <p className="break-all font-mono text-sm text-ink">{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</p>
+            </div>
+          </div>
+          {codeInput}
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" className="btn-primary" disabled={busy || code.trim().length < 6}>
+              {busy ? "Checking…" : "Confirm and turn on"}
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => setSetup(null)} disabled={busy}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : enabled ? (
+        <div className="space-y-4">
+          <p className="text-sm text-ink-mute">
+            Recovery codes left: <span className="font-semibold text-ink">{profile.user.mfa_recovery_codes_left ?? 0}</span>
+          </p>
+          {action ? (
+            <form
+              className="space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run(async () => {
+                  if (action === "off") {
+                    await disableMfa(code.trim());
+                    setStatus({ kind: "success", text: "Two-step sign-in is off." });
+                  } else {
+                    setCodes(await newRecoveryCodes(code.trim()));
+                  }
+                  setAction(null);
+                  setCode("");
+                  await onChanged();
+                }, "That code didn't work");
+              }}
+            >
+              {codeInput}
+              <div className="flex flex-wrap gap-2">
+                <button type="submit" className={action === "off" ? "btn-danger" : "btn-primary"} disabled={busy || code.trim().length < 6}>
+                  {action === "off" ? "Turn off two-step sign-in" : "Get new recovery codes"}
+                </button>
+                <button type="button" className="btn-secondary" onClick={() => setAction(null)} disabled={busy}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn-secondary" onClick={() => setAction("codes")}>
+                New recovery codes
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => setAction("off")}>
+                Turn off
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={busy}
+          onClick={() => void run(async () => setSetup(await startMfaSetup()), "Could not start the setup")}
+        >
+          {busy ? "Starting…" : "Turn on two-step sign-in"}
+        </button>
+      )}
+      <StatusLine status={status} />
     </Section>
   );
 }

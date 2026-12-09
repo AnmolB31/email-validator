@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -14,13 +15,20 @@ from app.schemas import (
     GoogleAuthRequest,
     LoginRequest,
     MessageResponse,
+    MfaChallengeResponse,
+    MfaCodeRequest,
+    MfaRecoveryCodesResponse,
+    MfaSetupResponse,
+    MfaVerifyRequest,
     RegisterRequest,
     ResetPasswordRequest,
     ResetTokenRequest,
     TokenResponse,
     UserPublic,
 )
+from app.services import login_guard, mfa
 from app.services.account_events import record_event
+from app.services.auth_cookie import clear_session_cookie, set_session_cookie
 from app.services.captcha import captcha_site_key, verify_captcha
 from app.services.account_validation import (
     assert_unique_email,
@@ -42,9 +50,11 @@ from app.services.password_reset import (
     reset_password,
 )
 from app.services.security import (
+    burn_password_check,
     create_access_token,
     hash_password,
     new_session_ids,
+    password_needs_rehash,
     verify_password,
 )
 from app.services.request_meta import client_meta as _client_meta
@@ -53,7 +63,9 @@ from app.services.users_public import user_to_public
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 
-def _issue_session(db: Session, user: User, request: Request) -> TokenResponse:
+def _issue_session(
+    db: Session, user: User, request: Request, response: Response | None = None
+) -> TokenResponse:
     settings = get_settings()
     session_id, jti = new_session_ids()
     now = datetime.now(timezone.utc)
@@ -80,6 +92,8 @@ def _issue_session(db: Session, user: User, request: Request) -> TokenResponse:
         session_id=session_id,
         jti=jti,
     )
+    if response is not None:
+        set_session_cookie(response, request, token)
     return TokenResponse(
         access_token=token,
         user=user_to_public(user),
@@ -91,6 +105,7 @@ def _issue_session(db: Session, user: User, request: Request) -> TokenResponse:
 def register(
     payload: RegisterRequest,
     request: Request,
+    response: Response,
     db: Session = Depends(get_db),
 ) -> TokenResponse:
     verify_captcha(payload.captcha_token, _client_meta(request)[0])
@@ -118,22 +133,164 @@ def register(
         send_verification_email(db, user, respect_cooldown=False)
     else:
         mark_verified(db, user)
-    return _issue_session(db, user, request)
+    return _issue_session(db, user, request, response)
 
 
-@router.post("/login", response_model=TokenResponse)
+def _start_session_or_challenge(
+    db: Session, user: User, request: Request, response: Response
+) -> TokenResponse | MfaChallengeResponse:
+    """The password (or Google) step passed: sign in, or ask for the two-step code."""
+    if mfa.mfa_enabled(user):
+        return MfaChallengeResponse(mfa_token=mfa.create_challenge(user))
+    return _issue_session(db, user, request, response)
+
+
+@router.post("/login", response_model=TokenResponse | MfaChallengeResponse)
 def login(
     payload: LoginRequest,
     request: Request,
+    response: Response,
     db: Session = Depends(get_db),
-) -> TokenResponse:
+):
     email = payload.email.lower().strip()
+    ip, _ = _client_meta(request)
+    guard = login_guard.check(db, email, ip)
+    if guard.locked_seconds:
+        raise HTTPException(
+            status_code=429,
+            detail=login_guard.wait_message(guard.locked_seconds),
+            headers={"Retry-After": str(guard.locked_seconds)},
+        )
+    if guard.captcha_required and captcha_site_key():
+        if not payload.captcha_token:
+            return JSONResponse(
+                status_code=400,
+                content={"detail": "Please confirm you're not a robot, then sign in again.", "captcha_required": True},
+            )
+        verify_captcha(payload.captcha_token, ip)
+
     user = db.query(User).filter(User.email == email).first()
-    if not user or not verify_password(payload.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Invalid email or password")
+    if user is None:
+        burn_password_check(payload.password)  # same timing as a real account
+    if user is None or not verify_password(payload.password, user.password_hash):
+        after = login_guard.record_failure(db, email, ip)
+        if after.locked_seconds:
+            raise HTTPException(
+                status_code=429,
+                detail=login_guard.wait_message(after.locked_seconds),
+                headers={"Retry-After": str(after.locked_seconds)},
+            )
+        return JSONResponse(
+            status_code=401,
+            content={
+                "detail": "Invalid email or password",
+                "captcha_required": after.captcha_required and bool(captcha_site_key()),
+            },
+        )
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Account is disabled")
-    return _issue_session(db, user, request)
+    login_guard.clear(db, email)
+    if password_needs_rehash(user.password_hash):
+        user.password_hash = hash_password(payload.password)  # bcrypt -> Argon2id
+        db.commit()
+    return _start_session_or_challenge(db, user, request, response)
+
+
+@router.post("/mfa/verify", response_model=TokenResponse)
+def mfa_verify(
+    payload: MfaVerifyRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> TokenResponse:
+    """Second sign-in step: a code from the authenticator app, or a recovery code."""
+    user_id, fingerprint = mfa.read_challenge(payload.mfa_token)
+    user = db.query(User).filter(User.id == user_id).first()
+    if user is None or not user.is_active or not mfa.mfa_enabled(user) or not mfa.challenge_matches(user, fingerprint):
+        raise HTTPException(status_code=401, detail=mfa.EXPIRED)
+    locked = login_guard.mfa_locked_seconds(db, user.id)
+    if locked:
+        minutes = max(1, -(-locked // 60))
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many wrong codes. Try again in {minutes} minute{'s' if minutes != 1 else ''}.",
+            headers={"Retry-After": str(locked)},
+        )
+    if not mfa.check_code(user, payload.code):
+        db.rollback()
+        login_guard.record_mfa_failure(db, user.id)
+        raise HTTPException(status_code=401, detail="That code didn't work. Check your authenticator app and try again.")
+    db.commit()
+    login_guard.clear_mfa(db, user.id)
+    return _issue_session(db, user, request, response)
+
+
+@router.post("/mfa/setup", response_model=MfaSetupResponse)
+def mfa_setup(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> MfaSetupResponse:
+    """Start turning on two-step sign-in: a new secret for the authenticator app.
+    Nothing changes for sign-in until /mfa/enable confirms a code from it."""
+    if mfa.mfa_enabled(user):
+        raise HTTPException(status_code=400, detail="Two-step sign-in is already on.")
+    secret = mfa.new_secret()
+    mfa.set_user_secret(user, secret)
+    db.commit()
+    uri, qr = mfa.setup_details(user, secret)
+    return MfaSetupResponse(secret=secret, otpauth_uri=uri, qr_svg=qr)
+
+
+@router.post("/mfa/enable", response_model=MfaRecoveryCodesResponse)
+def mfa_enable(
+    payload: MfaCodeRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MfaRecoveryCodesResponse:
+    if mfa.mfa_enabled(user):
+        raise HTTPException(status_code=400, detail="Two-step sign-in is already on.")
+    secret = mfa.user_secret(user)
+    step = mfa.matching_step(secret, "".join(payload.code.split())) if secret else None
+    if step is None:
+        raise HTTPException(status_code=400, detail="That code didn't match. Check the time on your phone and try the newest code.")
+    user.mfa_enabled_at = datetime.now(timezone.utc)
+    user.mfa_last_step = step
+    codes = mfa.new_recovery_codes(user)
+    db.commit()
+    return MfaRecoveryCodesResponse(recovery_codes=codes)
+
+
+@router.post("/mfa/recovery-codes", response_model=MfaRecoveryCodesResponse)
+def mfa_new_recovery_codes(
+    payload: MfaCodeRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MfaRecoveryCodesResponse:
+    """New recovery codes (the old ones stop working). Needs a current code."""
+    if not mfa.mfa_enabled(user):
+        raise HTTPException(status_code=400, detail="Two-step sign-in is off.")
+    if not mfa.check_code(user, payload.code):
+        db.rollback()
+        raise HTTPException(status_code=400, detail="That code didn't work. Check your authenticator app and try again.")
+    codes = mfa.new_recovery_codes(user)
+    db.commit()
+    return MfaRecoveryCodesResponse(recovery_codes=codes)
+
+
+@router.post("/mfa/disable", response_model=UserPublic)
+def mfa_disable(
+    payload: MfaCodeRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserPublic:
+    """Turn two-step sign-in off. Needs a current code or a recovery code, so a
+    stolen session alone can't remove it."""
+    if not mfa.mfa_enabled(user):
+        raise HTTPException(status_code=400, detail="Two-step sign-in is already off.")
+    if not mfa.check_code(user, payload.code):
+        db.rollback()
+        raise HTTPException(status_code=400, detail="That code didn't work. Check your authenticator app and try again.")
+    mfa.disable(user)
+    db.commit()
+    db.refresh(user)
+    return user_to_public(user)
 
 
 @router.get("/me", response_model=UserPublic)
@@ -144,9 +301,11 @@ def me(user: User = Depends(get_current_user)) -> UserPublic:
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 def logout(
     request: Request,
+    response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> None:
+    clear_session_cookie(response, request)
     session_id = getattr(request.state, "auth_session_id", None)
     if not session_id:
         return
@@ -162,9 +321,12 @@ def logout(
 
 @router.post("/logout-all", status_code=status.HTTP_204_NO_CONTENT)
 def logout_all(
+    request: Request,
+    response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> None:
+    clear_session_cookie(response, request)
     now = datetime.now(timezone.utc)
     sessions = (
         db.query(AuthSession)
@@ -194,12 +356,13 @@ def auth_config() -> AuthConfigResponse:
     )
 
 
-@router.post("/google", response_model=TokenResponse)
+@router.post("/google", response_model=TokenResponse | MfaChallengeResponse)
 def google_sign_in(
     payload: GoogleAuthRequest,
     request: Request,
+    response: Response,
     db: Session = Depends(get_db),
-) -> TokenResponse:
+):
     """Sign in or sign up with a Google ID token (Google Identity Services)."""
     try:
         identity = verify_google_id_token(payload.credential)
@@ -269,9 +432,10 @@ def google_sign_in(
 
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Account is disabled")
-    response = _issue_session(db, user, request)
-    response.notice = notice
-    return response
+    result = _start_session_or_challenge(db, user, request, response)
+    if isinstance(result, TokenResponse):
+        result.notice = notice
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -313,7 +477,8 @@ def reset_password_endpoint(
     request: Request,
     db: Session = Depends(get_db),
 ) -> MessageResponse:
-    reset_password(db, payload.token, payload.password, request=request)
+    user = reset_password(db, payload.token, payload.password, request=request)
+    login_guard.clear(db, user.email)  # a paused sign-in ends with the new password
     return MessageResponse(message="Your password has been reset. Sign in with your new password.")
 
 

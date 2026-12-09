@@ -49,6 +49,34 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=1, max_length=128)
+    # Needed only after repeated failures (the server answers captcha_required)
+    captcha_token: str | None = Field(default=None, max_length=4096)
+
+
+class MfaChallengeResponse(BaseModel):
+    """Password accepted; the account uses two-step sign-in, so a code comes next."""
+
+    mfa_required: Literal[True] = True
+    mfa_token: str
+
+
+class MfaVerifyRequest(BaseModel):
+    mfa_token: str = Field(..., min_length=20, max_length=2048)
+    code: str = Field(..., min_length=6, max_length=32)
+
+
+class MfaCodeRequest(BaseModel):
+    code: str = Field(..., min_length=6, max_length=32)
+
+
+class MfaSetupResponse(BaseModel):
+    secret: str
+    otpauth_uri: str
+    qr_svg: str
+
+
+class MfaRecoveryCodesResponse(BaseModel):
+    recovery_codes: list[str]
 
 
 class GoogleAuthRequest(BaseModel):
@@ -103,6 +131,8 @@ class UserPublic(BaseModel):
     # False for Google-only accounts (they can add one via "Forgot password")
     has_password: bool = True
     google_linked: bool = False
+    mfa_enabled: bool = False
+    mfa_recovery_codes_left: int = 0
 
     model_config = {"from_attributes": True}
 

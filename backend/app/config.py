@@ -141,6 +141,17 @@ class Settings(BaseSettings):
     jwt_secret: str = "vali-mail-dev-secret-change-me"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 24  # 24 hours
+    # Failed sign-ins, counted per email over login_window_minutes: after
+    # login_captcha_after the CAPTCHA is required (when Turnstile is set up), after
+    # login_lock_after sign-in pauses for login_lock_minutes. An IP address that fails
+    # login_ip_captcha_after times (many accounts) must also pass the CAPTCHA.
+    login_window_minutes: int = 15
+    login_captcha_after: int = 3
+    login_lock_after: int = 10
+    login_lock_minutes: int = 15
+    login_ip_captcha_after: int = 10
+    # Per IP address, for sign-in, sign-up, password reset and two-step codes
+    auth_rate_limit_per_minute: int = 20
     seed_admin_email: str = "admin@example.com"
     seed_admin_password: str = "Admin@12345"
     seed_admin_name: str = "Vali-Mail Admin"

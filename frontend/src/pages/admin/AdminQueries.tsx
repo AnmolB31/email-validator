@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import { adminQueryUser, type AdminQueryResponse } from "../../api/auth";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
+import { Breadcrumbs } from "../../components/Breadcrumbs";
 
 export function AdminQueriesPage() {
   const [q, setQ] = useState("");
@@ -27,7 +28,7 @@ export function AdminQueriesPage() {
   return (
     <div className="space-y-6">
       <header className="border-b border-line pb-5">
-        <p className="page-eyebrow">Admin</p>
+        <Breadcrumbs fallback="Admin" />
         <h1 className="page-title">Queries</h1>
         <p className="page-subtitle">
           Look up a customer by email or user id — plan, wallet, service grants, and recent credit

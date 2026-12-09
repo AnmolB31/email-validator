@@ -10,10 +10,13 @@ import {
 import {
   fetchMe,
   googleSignIn,
+  isMfaChallenge,
   login as apiLogin,
   logoutServer,
   register as apiRegister,
+  verifyMfa,
   type AuthUser,
+  type MfaChallenge,
 } from "../api/auth";
 import { ApiError, getStoredToken, setStoredToken } from "../api/http";
 
@@ -23,8 +26,10 @@ type AuthContextValue = {
   /** The server could not be reached (or failed) while restoring the session */
   unreachable: boolean;
   isAdmin: boolean;
-  login: (email: string, password: string) => Promise<AuthUser>;
-  loginWithGoogle: (credential: string) => Promise<AuthUser>;
+  /** Resolves to the challenge instead of a user when the account uses two-step sign-in */
+  login: (email: string, password: string, captchaToken?: string | null) => Promise<AuthUser | MfaChallenge>;
+  loginWithGoogle: (credential: string) => Promise<AuthUser | MfaChallenge>;
+  completeMfa: (mfaToken: string, code: string) => Promise<AuthUser>;
   register: (
     email: string,
     username: string,
@@ -75,15 +80,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const data = await apiLogin(email, password);
+  const login = useCallback(async (email: string, password: string, captchaToken?: string | null) => {
+    const data = await apiLogin(email, password, captchaToken);
+    if (isMfaChallenge(data)) return data;
     setUser(data.user);
     return data.user;
   }, []);
 
   const loginWithGoogle = useCallback(async (credential: string) => {
     const data = await googleSignIn(credential);
+    if (isMfaChallenge(data)) return data;
     if (data.notice) window.sessionStorage.setItem(NOTICE_KEY, data.notice);
+    setUser(data.user);
+    return data.user;
+  }, []);
+
+  const completeMfa = useCallback(async (mfaToken: string, code: string) => {
+    const data = await verifyMfa(mfaToken, code);
     setUser(data.user);
     return data.user;
   }, []);
@@ -112,11 +125,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAdmin: user?.role === "admin",
       login,
       loginWithGoogle,
+      completeMfa,
       register,
       logout,
       refresh,
     }),
-    [user, loading, unreachable, login, loginWithGoogle, register, logout, refresh]
+    [user, loading, unreachable, login, loginWithGoogle, completeMfa, register, logout, refresh]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

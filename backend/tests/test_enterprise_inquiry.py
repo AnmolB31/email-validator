@@ -60,6 +60,9 @@ def test_inquiry_is_saved_notified_and_listed_for_admin(client: TestClient, sent
 
 def test_inquiry_validation(client: TestClient, sent):
     headers = _register(client, "enterprise2@example.com")
+    # Signed in only by the session cookie: a write without the CSRF header is refused
+    assert client.post(ENDPOINT, json=VALID).status_code == 403
+    client.cookies.clear()
     assert client.post(ENDPOINT, json=VALID).status_code == 401
     for bad in (
         {"monthly_volume": "1M"},

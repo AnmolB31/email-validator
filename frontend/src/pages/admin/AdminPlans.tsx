@@ -14,6 +14,7 @@ import { CurrencySelect } from "../../components/CurrencySelect";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { PricingPlans } from "../../components/PricingPlans";
 import { useCredits } from "../../credits/CreditsContext";
+import { Breadcrumbs } from "../../components/Breadcrumbs";
 
 export function AdminPlansPage() {
   const [packs, setPacks] = useState<CreditPack[]>([]);
@@ -69,7 +70,7 @@ export function AdminPlansPage() {
     <div className="space-y-6">
       <header className="flex flex-col gap-4 border-b border-line pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="page-eyebrow">Admin</p>
+          <Breadcrumbs fallback="Admin" />
           <h1 className="page-title">Plans & pricing</h1>
           <p className="page-subtitle">
             Set the prices customers see on the Pricing page. To assign a plan, grant packs, or
