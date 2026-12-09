@@ -611,6 +611,22 @@ class PriceOverride(Base):
     )
 
 
+class AppSetting(Base):
+    """A value an admin sets in the app, in place of the server default from config
+    (e.g. "free_monthly_credits"). No row = the default applies."""
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    value: Mapped[str] = mapped_column(String(200), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, server_default=func.now(), nullable=False
+    )
+    updated_by: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+
 class NewsletterSubscriber(Base):
     """An address signed up from the newsletter box in the landing-page footer."""
 

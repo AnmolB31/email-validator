@@ -209,6 +209,24 @@ export async function adminUpdatePricing(prices: Record<string, number | null>):
   });
 }
 
+/** Credits every account gets on sign-up and is topped back up to on the 1st (Free plan). */
+export type AdminFreeCredits = {
+  credits: number;
+  default_credits: number;
+  /** False = the server default applies */
+  customized: boolean;
+  cache_seconds: number;
+};
+
+export async function adminFetchFreeCredits(): Promise<AdminFreeCredits> {
+  return apiRequest("/api/v1/admin/free-credits");
+}
+
+/** null goes back to the server default. */
+export async function adminUpdateFreeCredits(credits: number | null): Promise<AdminFreeCredits> {
+  return apiRequest("/api/v1/admin/free-credits", { method: "PUT", body: JSON.stringify({ credits }) });
+}
+
 export type PublicCatalog = Pick<CreditsMe, "refund_unknown" | "packs" | "plans" | "enterprise" | "comparison_rows">;
 
 /** Plans and packs with current prices; no sign-in needed (the website's pricing). */

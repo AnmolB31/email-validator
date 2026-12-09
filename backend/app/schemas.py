@@ -376,6 +376,23 @@ class AdminPriceUpdateRequest(BaseModel):
     prices: dict[str, float | None] = Field(min_length=1, max_length=50)
 
 
+class AdminFreeCreditsResponse(BaseModel):
+    """The Free plan's monthly credits: what every account gets on sign-up and is
+    topped back up to on the 1st of each month."""
+
+    credits: int
+    default_credits: int
+    # True once an admin has set it (False = the server default applies)
+    customized: bool
+    cache_seconds: int
+
+
+class AdminFreeCreditsUpdateRequest(BaseModel):
+    """null goes back to the server default."""
+
+    credits: int | None = Field(..., ge=0, le=1_000_000)
+
+
 class AdminRevenue(BaseModel):
     """Money metrics, in USD; rates cover the last `window_days` days."""
 

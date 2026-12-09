@@ -9,6 +9,7 @@ import {
   type EnterpriseOffer,
   type PlanInfo,
 } from "../../api/credits";
+import { AdminFreeCreditsEditor } from "../../components/AdminFreeCreditsEditor";
 import { AdminPriceEditor } from "../../components/AdminPriceEditor";
 import { CurrencySelect } from "../../components/CurrencySelect";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
@@ -73,8 +74,8 @@ export function AdminPlansPage() {
           <Breadcrumbs fallback="Admin" />
           <h1 className="page-title">Plans & pricing</h1>
           <p className="page-subtitle">
-            Set the prices customers see on the Pricing page. To assign a plan, grant packs, or
-            enable services, open a user from the Users page.
+            Set the free monthly credits and the prices customers see on the Pricing page. To assign a
+            plan, grant packs, or enable services, open a user from the Users page.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -83,6 +84,13 @@ export function AdminPlansPage() {
       </header>
 
       {error ? <p className="alert alert-error">{error}</p> : null}
+
+      <AdminFreeCreditsEditor
+        onSaved={() => {
+          setCatalogVersion((v) => v + 1);
+          void refreshCredits();
+        }}
+      />
 
       <AdminPriceEditor
         onSaved={() => {

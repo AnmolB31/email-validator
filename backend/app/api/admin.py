@@ -20,6 +20,8 @@ from app.models import (
     Verification,
 )
 from app.schemas import (
+    AdminFreeCreditsResponse,
+    AdminFreeCreditsUpdateRequest,
     AdminPriceListResponse,
     AdminPriceUpdateRequest,
     SmtpReadinessResponse,
@@ -60,7 +62,10 @@ from app.services.credits import (
     assign_plan,
     billing_label,
     credit,
+    free_credits_customized,
+    free_monthly_credits,
     get_or_create_wallet,
+    set_free_monthly_credits,
     grant_pack,
 )
 from app.services import mfa as mfa_service
@@ -145,6 +150,33 @@ def put_pricing(
     """Change plan (monthly) and pack prices; null goes back to the default price."""
     set_prices(db, admin, payload.prices)
     return _price_list()
+
+
+def _free_credits() -> AdminFreeCreditsResponse:
+    return AdminFreeCreditsResponse(
+        credits=free_monthly_credits(),
+        default_credits=get_settings().plan_free_credits,
+        customized=free_credits_customized(),
+        cache_seconds=PRICE_CACHE_SECONDS,
+    )
+
+
+@router.get("/free-credits", response_model=AdminFreeCreditsResponse)
+def get_free_credits(_: User = Depends(require_admin)) -> AdminFreeCreditsResponse:
+    """Credits every account gets on sign-up and each month on the Free plan."""
+    return _free_credits()
+
+
+@router.put("/free-credits", response_model=AdminFreeCreditsResponse)
+def put_free_credits(
+    payload: AdminFreeCreditsUpdateRequest,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AdminFreeCreditsResponse:
+    """New sign-ups get the new amount at once; existing Free accounts are topped up
+    to it on the 1st of the month. Credits already in wallets are never taken away."""
+    set_free_monthly_credits(db, admin, payload.credits)
+    return _free_credits()
 
 
 @router.get("/sessions", response_model=AdminSessionsResponse)

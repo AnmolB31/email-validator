@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app import database
 from app.config import get_settings
-from app.models import CreditLedger, CreditWallet, PriceOverride, User
+from app.models import AppSetting, CreditLedger, CreditWallet, PriceOverride, User
 
 logger = logging.getLogger("vali-mail.credits")
 
@@ -92,29 +92,84 @@ PACKS = (
 )
 BEST_VALUE_PACK_CREDITS = 1_000_000
 
-# ---- Prices set by an admin ------------------------------------------------
-# Kept for a few seconds per API process, so every worker shows a new price
+# ---- Prices and settings set by an admin ------------------------------------
+# Kept for a few seconds per API process, so every worker shows a new value
 # within PRICE_CACHE_SECONDS without a database read on every request.
 PRICE_CACHE_SECONDS = 30
 MAX_PRICE_USD = 1_000_000
-_price_cache: tuple[float, dict[str, float]] | None = None
+_price_cache: tuple[float, dict[str, float], dict[str, str]] | None = None
 _price_cache_lock = threading.Lock()
+
+
+def _admin_values() -> tuple[dict[str, float], dict[str, str]]:
+    """(admin prices by item id, admin settings by key), cached."""
+    global _price_cache
+    with _price_cache_lock:
+        if _price_cache and time.monotonic() - _price_cache[0] < PRICE_CACHE_SECONDS:
+            return _price_cache[1], _price_cache[2]
+        try:
+            with database.SessionLocal() as db:
+                prices = {row.item_id: float(row.price_usd) for row in db.query(PriceOverride)}
+                settings = {row.key: row.value for row in db.query(AppSetting)}
+        except SQLAlchemyError:
+            logger.warning("Could not read admin prices/settings; using the defaults", exc_info=True)
+            prices, settings = {}, {}
+        _price_cache = (time.monotonic(), prices, settings)
+        return prices, settings
 
 
 def price_overrides() -> dict[str, float]:
     """Admin-set prices by item id ("plan:starter", "pack:topup_1500")."""
-    global _price_cache
-    with _price_cache_lock:
-        if _price_cache and time.monotonic() - _price_cache[0] < PRICE_CACHE_SECONDS:
-            return _price_cache[1]
-        try:
-            with database.SessionLocal() as db:
-                values = {row.item_id: float(row.price_usd) for row in db.query(PriceOverride)}
-        except SQLAlchemyError:
-            logger.warning("Could not read admin prices; showing default prices", exc_info=True)
-            values = {}
-        _price_cache = (time.monotonic(), values)
-        return values
+    return _admin_values()[0]
+
+
+# ---- Free plan credits ---------------------------------------------------------
+# Every account gets this many credits when it signs up, and Free accounts are
+# topped back up to it on the 1st of each month. An admin sets it on
+# Admin → Plans & pricing; until then PLAN_FREE_CREDITS / WELCOME_CREDITS apply.
+FREE_CREDITS_KEY = "free_monthly_credits"
+MAX_FREE_CREDITS = 1_000_000
+
+
+def _free_credits_override() -> int | None:
+    raw = _admin_values()[1].get(FREE_CREDITS_KEY)
+    try:
+        return int(raw) if raw is not None else None
+    except ValueError:
+        return None
+
+
+def free_credits_customized() -> bool:
+    return _free_credits_override() is not None
+
+
+def free_monthly_credits() -> int:
+    """The Free plan's monthly allotment."""
+    override = _free_credits_override()
+    return override if override is not None else get_settings().plan_free_credits
+
+
+def signup_credits() -> int:
+    """Credits a new account starts with: the Free plan's first month."""
+    override = _free_credits_override()
+    return override if override is not None else get_settings().welcome_credits
+
+
+def set_free_monthly_credits(db: Session, admin: User, credits: int | None) -> None:
+    """Save the Free plan's monthly credits (also the sign-up grant). None goes back to the defaults."""
+    if credits is not None and not 0 <= credits <= MAX_FREE_CREDITS:
+        raise HTTPException(status_code=400, detail=f"Free credits must be between 0 and {MAX_FREE_CREDITS:,}")
+    row = db.get(AppSetting, FREE_CREDITS_KEY)
+    if credits is None:
+        if row is not None:
+            db.delete(row)
+    elif row is None:
+        db.add(AppSetting(key=FREE_CREDITS_KEY, value=str(credits), updated_by=admin.id))
+    else:
+        row.value, row.updated_at, row.updated_by = str(credits), datetime.now(timezone.utc), admin.id
+    db.commit()
+    clear_price_cache()
+    logger.info("Admin %s set the Free plan's monthly credits to %s", admin.id, credits)
 
 
 def clear_price_cache() -> None:
@@ -219,16 +274,17 @@ def _plan_prices(plan_id: str, monthly_credits: int) -> dict:
 
 def plan_catalog() -> dict[str, dict]:
     s = get_settings()
+    free_credits = free_monthly_credits()
     return {
         "free": {
             "id": "free",
             "name": "Free",
-            "monthly_credits": s.plan_free_credits,
-            **_plan_prices("free", s.plan_free_credits),
+            "monthly_credits": free_credits,
+            **_plan_prices("free", free_credits),
             "blurb": "Evaluate Vali-Mail with a limited monthly allotment",
             "popular": False,
             "features": [
-                f"{s.plan_free_credits:,} credits / month",
+                f"{free_credits:,} credits / month",
                 "Resets on the 1st of each month (no rollover)",
                 f"Bulk files up to {s.free_bulk_max_rows:,} rows",
                 "Single email verification",
@@ -368,7 +424,7 @@ def bulk_row_limit(db: Session, user: User) -> int:
     s = get_settings()
     if (user.plan or "free").lower() != "free":
         return s.bulk_max_rows
-    if get_or_create_wallet(db, user.id).balance > s.plan_free_credits:
+    if get_or_create_wallet(db, user.id).balance > free_monthly_credits():
         return s.bulk_max_rows
     return min(s.free_bulk_max_rows, s.bulk_max_rows)
 
@@ -658,7 +714,7 @@ def _reset_free_credits(db: Session, user: User) -> int | None:
     user.plan_period_start = now
     db.add(user)
     db.flush()
-    top_up = get_settings().plan_free_credits - get_or_create_wallet(db, user.id).balance
+    top_up = free_monthly_credits() - get_or_create_wallet(db, user.id).balance
     if top_up <= 0:
         db.commit()
         return None
@@ -763,7 +819,7 @@ def billing_label(plan_id: str, billing: str) -> str:
 
 def ensure_wallet_for_new_user(db: Session, user: User, *, is_seed_admin: bool = False) -> None:
     settings = get_settings()
-    amount = settings.seed_admin_credits if is_seed_admin else settings.welcome_credits
+    amount = settings.seed_admin_credits if is_seed_admin else signup_credits()
     if not user.plan:
         user.plan = "free"
     if user.plan_period_start is None:
