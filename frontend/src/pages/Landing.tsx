@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { fetchPublicCatalog, type PublicCatalog } from "../api/credits";
 import { getApiBase } from "../api/http";
 import { LiveCheckDemo } from "../components/AuthShowcase";
-import { Doodle } from "../components/Doodle";
+import { Art } from "../components/Art";
 import { LandingFooter } from "../components/LandingFooter";
 import { LandingHeader } from "../components/LandingHeader";
 import { LoadingSpinner } from "../components/LoadingSpinner";
@@ -396,7 +396,7 @@ export function Landing() {
 
         {/* Why it matters */}
         <section className="relative mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
-          <Doodle name="meditating" className="absolute right-6 top-24 hidden w-80 lg:block" />
+          <Art name="scale" className="absolute right-4 top-14 hidden w-[23rem] lg:block xl:w-[25rem]" />
           <div ref={statementRef} className={`reveal ${statementShown ? "is-shown" : ""} max-w-4xl`}>
             <p className="page-eyebrow">Why it matters</p>
             <h2 className="mt-4 text-4xl font-extrabold leading-[1.06] tracking-[-0.015em] sm:text-6xl">
@@ -446,11 +446,18 @@ export function Landing() {
         {/* Features */}
         <section id="features" className="border-y border-[var(--line)] bg-[var(--bg-soft)] py-20 sm:py-24">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <Reveal>
-              <p className="page-eyebrow">Features</p>
-              <h2 className="mt-3 text-3xl font-extrabold leading-[1.1] tracking-[-0.01em] sm:text-[2.75rem]">
-                Every check a clean list <Em>needs</Em>
-              </h2>
+            <Reveal className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+              <div>
+                <p className="page-eyebrow">Features</p>
+                <h2 className="mt-3 text-3xl font-extrabold leading-[1.1] tracking-[-0.01em] sm:text-[2.75rem]">
+                  Every check a clean list <Em>needs</Em>
+                </h2>
+                <p className="mt-5 max-w-xl text-lg leading-relaxed text-[var(--ink-soft)]">
+                  Drop a list in and every address runs the same checks, from the spelling to the mailbox itself. The
+                  keepers come out sorted, and the duds go straight in the bin.
+                </p>
+              </div>
+              <Art name="machine" className="mx-auto w-full max-w-sm lg:max-w-none" />
             </Reveal>
             <Reveal className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {FEATURES.map((f, i) => (
@@ -469,37 +476,57 @@ export function Landing() {
 
         {/* How it works */}
         <section id="how-it-works" className="mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-24">
-          <Reveal>
-            <p className="page-eyebrow">How it works</p>
-            <h2 className="mt-3 text-3xl font-extrabold leading-[1.1] tracking-[-0.01em] sm:text-[2.75rem]">
-              Clean a list in <Em>three</Em> steps
-            </h2>
-          </Reveal>
-          <Reveal className="mt-12">
-            <ol className="space-y-12">
-              {STEPS.map(([title, text], i) => (
-                <li key={title}>
-                  <span className="text-sm font-semibold tabular-nums text-[var(--accent)]">
-                    {String(i + 1).padStart(2, "0")}
-                  </span>
-                  <h3 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">{title}</h3>
-                  <div className="mt-4 flex flex-col gap-4 md:flex-row md:items-start md:gap-8">
-                    <div className="relative mt-3 h-px shrink-0 md:w-1/2">
-                      <span
-                        className="draw-line absolute inset-0 bg-[var(--accent)]"
-                        style={{ transitionDelay: `${i * 0.25}s` }}
-                      />
-                      <span
-                        className="line-dot absolute -right-1 -top-[3.5px] h-2 w-2 rounded-full bg-[var(--accent)]"
-                        style={{ transitionDelay: `${i * 0.25 + 0.95}s` }}
-                      />
-                    </div>
-                    <p className="max-w-md leading-relaxed text-[var(--ink-soft)]">{text}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </Reveal>
+          <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,32rem)] lg:gap-0">
+            <div className="flex flex-col">
+              <Reveal>
+                <p className="page-eyebrow">How it works</p>
+                <h2 className="mt-3 text-3xl font-extrabold leading-[1.1] tracking-[-0.01em] sm:text-[2.75rem]">
+                  Clean a list in <Em>three</Em> steps
+                </h2>
+              </Reveal>
+              {/* On large screens each step sits beside its part of the drawing on the right. */}
+              <Reveal className="mt-12 flex flex-1 flex-col">
+                <ol className="flex flex-1 flex-col gap-12 lg:justify-around lg:gap-8">
+                  {STEPS.map(([title, text], i) => (
+                    <li key={title}>
+                      <span className="text-sm font-semibold tabular-nums text-[var(--accent)]">
+                        {String(i + 1).padStart(2, "0")}
+                      </span>
+                      <div className="mt-1 flex items-center gap-6">
+                        <h3 className="text-2xl font-bold tracking-tight sm:text-3xl lg:whitespace-nowrap">{title}</h3>
+                        <div className="relative hidden h-px flex-1 lg:block">
+                          <span
+                            className="draw-line absolute inset-0 bg-[color:color-mix(in_srgb,var(--accent)_30%,transparent)]"
+                            style={{ transitionDelay: `${i * 0.25 + 0.4}s` }}
+                          />
+                          <span
+                            className="line-dot absolute -right-1 -top-[3.5px] h-2 w-2 rounded-full bg-[color:color-mix(in_srgb,var(--accent)_40%,transparent)]"
+                            style={{ transitionDelay: `${i * 0.25 + 1.35}s` }}
+                          />
+                        </div>
+                      </div>
+                      <div className="mt-4 flex flex-col gap-4 md:flex-row md:items-start md:gap-8">
+                        <div className="relative mt-3 h-px shrink-0 md:w-2/5">
+                          <span
+                            className="draw-line absolute inset-0 bg-[var(--accent)]"
+                            style={{ transitionDelay: `${i * 0.25}s` }}
+                          />
+                          <span
+                            className="line-dot absolute -right-1 -top-[3.5px] h-2 w-2 rounded-full bg-[var(--accent)]"
+                            style={{ transitionDelay: `${i * 0.25 + 0.95}s` }}
+                          />
+                        </div>
+                        <p className="max-w-sm leading-relaxed text-[var(--ink-soft)]">{text}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </Reveal>
+            </div>
+            <Reveal className="lg:pl-6">
+              <Art name="workflow" className="mx-auto w-full max-w-sm lg:max-w-none" />
+            </Reveal>
+          </div>
         </section>
 
         {/* Pricing */}
@@ -573,11 +600,18 @@ export function Landing() {
         {/* Trust */}
         <section className="border-y border-[var(--line)] bg-[var(--bg-soft)] py-20 sm:py-24">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <Reveal>
-              <p className="page-eyebrow">Privacy and security</p>
-              <h2 className="mt-3 text-3xl font-extrabold leading-[1.1] tracking-[-0.01em] sm:text-[2.75rem]">
-                Your lists stay <Em>yours</Em>
-              </h2>
+            <Reveal className="grid items-center gap-10 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
+              <Art name="shield" className="order-last mx-auto w-full max-w-sm lg:order-none lg:max-w-none" />
+              <div>
+                <p className="page-eyebrow">Privacy and security</p>
+                <h2 className="mt-3 text-3xl font-extrabold leading-[1.1] tracking-[-0.01em] sm:text-[2.75rem]">
+                  Your lists stay <Em>yours</Em>
+                </h2>
+                <p className="mt-5 max-w-xl text-lg leading-relaxed text-[var(--ink-soft)]">
+                  What you upload is checked for you and nobody else. It travels encrypted, stays in your account, and
+                  is deleted on a schedule.
+                </p>
+              </div>
             </Reveal>
             <Reveal className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
               {[
@@ -601,12 +635,6 @@ export function Landing() {
           className="mx-auto grid max-w-6xl gap-12 px-4 py-20 sm:px-6 sm:py-28 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-20"
         >
           <Reveal className="relative lg:sticky lg:top-28 lg:self-start">
-            <span
-              aria-hidden
-              className="pointer-events-none absolute -top-16 right-2 select-none text-[12rem] font-extrabold leading-none text-[var(--accent)] opacity-[0.1] sm:-top-24 sm:text-[17rem] lg:right-10"
-            >
-              ?
-            </span>
             <div className="relative">
               <p className="page-eyebrow">FAQ</p>
               <h2 className="mt-3 text-4xl font-extrabold tracking-[-0.01em] sm:text-5xl">
@@ -636,7 +664,7 @@ export function Landing() {
                   </a>
                 </div>
               </div>
-              <Doodle name="sitting-reading" className="mt-8 hidden w-72 lg:block" />
+              <Art name="inspect" className="mt-10 hidden w-80 lg:block" />
             </div>
           </Reveal>
 
@@ -648,7 +676,7 @@ export function Landing() {
         {/* Call to action */}
         <section className="mx-auto max-w-6xl px-4 pb-24 sm:px-6">
           <Reveal className="on-ink relative overflow-hidden rounded-[var(--radius-xl)] bg-[var(--ink)] px-8 py-14 text-[var(--bg)] sm:px-14 sm:py-16">
-            <Doodle name="strolling" inverse className="absolute -bottom-6 right-4 hidden w-80 md:block lg:right-10 lg:w-[22rem]" />
+            <Art name="bouncer" inverse className="absolute -bottom-2 right-4 hidden w-[20rem] md:block lg:right-10 lg:w-[23rem]" />
             <h2 className="relative max-w-2xl text-4xl font-extrabold leading-[1.08] tracking-[-0.01em] sm:text-5xl">
               Your list is only as good as its <Em>worst address.</Em>
             </h2>
