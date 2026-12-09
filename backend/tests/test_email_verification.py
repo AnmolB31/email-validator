@@ -223,17 +223,9 @@ def _admin_headers(client):
     return {"Authorization": f"Bearer {tok}"}
 
 
-def test_seed_admin_and_admin_created_users_are_verified(client):
+def test_seed_admin_is_verified(client):
     ah = _admin_headers(client)
     assert client.get("/api/v1/auth/me", headers=ah).json()["email_verified"] is True
-    res = client.post(
-        "/api/v1/admin/users",
-        headers=ah,
-        json={"email": f"{_uniq('a')}@example.com", "username": _uniq("adm"), "password": PASSWORD,
-              "full_name": "Made By Admin", "role": "user"},
-    )
-    assert res.status_code == 201, res.text
-    assert res.json()["email_verified"] is True
 
 
 def test_admin_can_verify_a_user_manually(client, tokens):

@@ -1,4 +1,6 @@
-"""Admin create / update / delete lifecycle — exercised repeatedly."""
+"""Admin update / delete lifecycle for self-registered accounts — exercised repeatedly.
+
+Admins cannot create accounts: every account signs itself up."""
 
 from __future__ import annotations
 
@@ -69,19 +71,22 @@ def _create(
     full_name: str = "Lifecycle User",
     role: str = "user",
 ) -> dict:
+    """A customer signs up; an admin role, when asked for, is given afterwards."""
     res = client.post(
-        "/api/v1/admin/users",
-        headers=admin,
-        json={
-            "email": email,
-            "username": username,
-            "password": PASSWORD,
-            "full_name": full_name,
-            "role": role,
-        },
+        "/api/v1/auth/register",
+        json={"email": email, "username": username, "password": PASSWORD, "full_name": full_name},
     )
     assert res.status_code == 201, res.text
-    body = res.json()
+    client.cookies.clear()  # tests authenticate with explicit headers
+    body = res.json()["user"]
+    if role != body["role"] or not body["email_verified"]:
+        patched = client.patch(
+            f"/api/v1/admin/users/{body['id']}",
+            headers=admin,
+            json={"role": role, "email_verified": True},
+        )
+        assert patched.status_code == 200, patched.text
+        body = patched.json()
     assert body["email"] == email.lower()
     assert body["username"] == username.lower()
     assert body["role"] == role
@@ -97,53 +102,22 @@ def _delete(client: TestClient, admin: dict[str, str], user_id: int, reason: str
     return res.json()
 
 
-def test_admin_create_requires_unique_email_and_username(client: TestClient):
+def test_admins_cannot_create_users(client: TestClient):
     admin = _admin(client)
-    _create(client, admin, email="uniq1@example.com", username="uniqone")
-
-    dup_email = client.post(
-        "/api/v1/admin/users",
-        headers=admin,
-        json={
-            "email": "Uniq1@example.com",
-            "username": "uniqtwo",
-            "password": PASSWORD,
-            "full_name": "Dup Email",
-            "role": "user",
-        },
-    )
-    assert dup_email.status_code == 400
-    assert "email" in dup_email.json()["detail"].lower()
-
-    dup_user = client.post(
-        "/api/v1/admin/users",
-        headers=admin,
-        json={
-            "email": "uniq2@example.com",
-            "username": "UniqOne",
-            "password": PASSWORD,
-            "full_name": "Dup User",
-            "role": "user",
-        },
-    )
-    assert dup_user.status_code == 400
-    assert "username" in dup_user.json()["detail"].lower()
-
-
-def test_admin_create_rejects_weak_password(client: TestClient):
-    admin = _admin(client)
+    before = client.get("/api/v1/admin/users", headers=admin).json()["total"]
     res = client.post(
         "/api/v1/admin/users",
         headers=admin,
         json={
-            "email": "weakpw@example.com",
-            "username": "weakpwuser",
-            "password": "Password1",
-            "full_name": "Weak Password",
+            "email": "made-by-admin@example.com",
+            "username": "madebyadmin",
+            "password": PASSWORD,
+            "full_name": "Made By Admin",
             "role": "user",
         },
     )
-    assert res.status_code == 422
+    assert res.status_code == 405
+    assert client.get("/api/v1/admin/users", headers=admin).json()["total"] == before
 
 
 def test_admin_update_access_fields(client: TestClient):
@@ -276,7 +250,7 @@ def test_analytics_retains_deleted_user_metrics(client: TestClient):
     assert any(row["email"] == "metrics@example.com" for row in after["recent_deletions"])
 
 
-def test_non_admin_cannot_create_or_delete(client: TestClient):
+def test_non_admin_cannot_delete(client: TestClient):
     admin = _admin(client)
     user = _create(client, admin, email="plain@example.com", username="plainuser")
     login = client.post(
@@ -284,19 +258,6 @@ def test_non_admin_cannot_create_or_delete(client: TestClient):
         json={"email": "plain@example.com", "password": PASSWORD},
     )
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
-
-    create = client.post(
-        "/api/v1/admin/users",
-        headers=headers,
-        json={
-            "email": "hack@example.com",
-            "username": "hacker",
-            "password": PASSWORD,
-            "full_name": "Nope",
-            "role": "user",
-        },
-    )
-    assert create.status_code == 403
 
     delete = client.delete(f"/api/v1/admin/users/{user['id']}", headers=headers)
     assert delete.status_code == 403

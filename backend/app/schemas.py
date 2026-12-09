@@ -146,34 +146,6 @@ class TokenResponse(BaseModel):
     notice: str | None = None
 
 
-class AdminCreateUserRequest(BaseModel):
-    email: EmailStr
-    username: str = Field(..., min_length=3, max_length=30)
-    password: str = Field(..., min_length=8, max_length=128)
-    full_name: str = Field(..., min_length=2, max_length=120)
-    role: RoleLiteral = "user"
-
-    @field_validator("username")
-    @classmethod
-    def _username(cls, v: str) -> str:
-        return validate_username(v)
-
-    @field_validator("full_name")
-    @classmethod
-    def _full_name(cls, v: str) -> str:
-        return validate_full_name(v)
-
-    @field_validator("email")
-    @classmethod
-    def _email(cls, v: str) -> str:
-        return validate_email_address_value(str(v))
-
-    @field_validator("password")
-    @classmethod
-    def _password(cls, v: str) -> str:
-        return validate_password(v)
-
-
 class AdminUpdateUserRequest(BaseModel):
     username: str | None = Field(None, min_length=3, max_length=30)
     full_name: str | None = Field(None, min_length=2, max_length=120)

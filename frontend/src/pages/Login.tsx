@@ -117,67 +117,61 @@ export function Login() {
 
   return (
     <AuthShell title="Sign in" subtitle="Welcome back. Sign in to your workspace.">
-        <GoogleSignInButton mode="signin" onSuccess={goAfterSignIn} onError={setError} onMfa={setChallenge} />
-        <form className="space-y-4" onSubmit={onSubmit}>
-          <label className="block space-y-1.5">
-            <span className="field-label">
-              Email
-            </span>
-            <input
-              className="input"
-              type="email"
-              autoComplete="username"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="flex items-center justify-between">
-              <span className="field-label">Password</span>
-              <Link
-                className="text-xs font-semibold text-[var(--accent-dark)] hover:underline"
-                to="/forgot-password"
-              >
-                Forgot password?
-              </Link>
-            </span>
-            <PasswordInput
-              className="input"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-          </label>
+      <GoogleSignInButton mode="signin" onSuccess={goAfterSignIn} onError={setError} onMfa={setChallenge} />
+      <form className="space-y-4" onSubmit={onSubmit}>
+        <label className="block space-y-1.5">
+          <span className="field-label">
+            Email
+          </span>
+          <input
+            className="input"
+            type="email"
+            autoComplete="username"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+        </label>
+        <label className="block space-y-1.5">
+          <span className="flex items-center justify-between">
+            <span className="field-label">Password</span>
+            <Link
+              className="text-xs font-semibold text-[var(--accent-dark)] hover:underline"
+              to="/forgot-password"
+            >
+              Forgot password?
+            </Link>
+          </span>
+          <PasswordInput
+            className="input"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+        </label>
 
-          {captchaNeeded ? (
-            <Captcha siteKey={captchaSiteKey} action="login" onToken={setCaptchaToken} resetSignal={captchaReset} />
-          ) : null}
-
-          {error ? <p className="alert alert-error">{error}</p> : null}
-
-          <button
-            type="submit"
-            className="btn-primary w-full justify-center"
-            disabled={submitting || (captchaNeeded && !!captchaSiteKey && !captchaToken)}
-          >
-            {submitting ? "Signing in…" : "Sign in"}
-          </button>
-        </form>
-
-        <p className="mt-6 text-sm text-[var(--ink-mute)]">
-          No account?{" "}
-          <Link className="font-semibold text-[var(--accent-dark)] hover:underline" to="/register">
-            Create one
-          </Link>
-        </p>
-        {import.meta.env.DEV ? (
-          <p className="mt-3 text-xs text-[var(--ink-mute)]">
-            Development admin: <code className="code-chip">admin@example.com</code> /{" "}
-            <code className="code-chip">Admin@12345</code>
-          </p>
+        {captchaNeeded ? (
+          <Captcha siteKey={captchaSiteKey} action="login" onToken={setCaptchaToken} resetSignal={captchaReset} />
         ) : null}
+
+        {error ? <p className="alert alert-error">{error}</p> : null}
+
+        <button
+          type="submit"
+          className="btn-primary w-full justify-center"
+          disabled={submitting || (captchaNeeded && !!captchaSiteKey && !captchaToken)}
+        >
+          {submitting ? "Signing in…" : "Sign in"}
+        </button>
+      </form>
+
+      <p className="mt-6 text-sm text-[var(--ink-mute)]">
+        No account?{" "}
+        <Link className="font-semibold text-[var(--accent-dark)] hover:underline" to="/register">
+          Create one
+        </Link>
+      </p>
     </AuthShell>
   );
 }

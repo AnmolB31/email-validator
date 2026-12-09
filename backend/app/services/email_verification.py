@@ -3,8 +3,8 @@
 * New email/password accounts get a single-use link (24 h by default).
 * Until they click it they can sign in, but every product service answers 403.
 * A link only verifies the address it was sent to.
-* Google sign-in (Google proved the address), admin-created accounts and a
-  completed password reset (the user read mail sent to the address) also
+* Google sign-in (Google proved the address) and a completed password
+  reset (the user read mail sent to the address) also
   count as verified.
 * Changing the address of a verified account sends a link to the NEW address;
   the account keeps its old address until that link is opened.

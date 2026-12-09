@@ -1,30 +1,14 @@
-import { FormEvent, useEffect, useState } from "react";
-import {
-  createUser,
-  listUsers,
-  type AuthUser,
-  type UserRole,
-} from "../api/auth";
+import { useEffect, useState } from "react";
+import { listUsers, type AuthUser } from "../api/auth";
 import { AdminUserManageModal } from "../components/AdminUserManageModal";
 import { LoadingSpinner } from "../components/LoadingSpinner";
-import { Modal } from "../components/Modal";
 import { Breadcrumbs } from "../components/Breadcrumbs";
-import { PasswordInput } from "../components/PasswordInput";
 
 export function AdminUsers() {
   const [items, setItems] = useState<AuthUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-
-  const [createOpen, setCreateOpen] = useState(false);
-  const [fullName, setFullName] = useState("");
-  const [username, setUsername] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [role, setRole] = useState<UserRole>("user");
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
 
   const [manageUser, setManageUser] = useState<AuthUser | null>(null);
   const [verifiedFilter, setVerifiedFilter] = useState<"all" | "verified" | "unverified">("all");
@@ -56,64 +40,17 @@ export function AdminUsers() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function openCreateModal() {
-    setCreateError(null);
-    setCreateOpen(true);
-  }
-
-  function closeCreateModal() {
-    if (creating) return;
-    setCreateOpen(false);
-    setCreateError(null);
-  }
-
-  function resetCreateForm() {
-    setFullName("");
-    setUsername("");
-    setEmail("");
-    setPassword("");
-    setRole("user");
-    setCreateError(null);
-  }
-
-  async function onCreate(e: FormEvent) {
-    e.preventDefault();
-    setCreating(true);
-    setCreateError(null);
-    setMessage(null);
-    try {
-      await createUser({
-        email: email.trim(),
-        username: username.trim(),
-        password,
-        full_name: fullName.trim(),
-        role,
-      });
-      resetCreateForm();
-      setCreateOpen(false);
-      setMessage("User created");
-      await load();
-    } catch (err) {
-      setCreateError(err instanceof Error ? err.message : "Create failed");
-    } finally {
-      setCreating(false);
-    }
-  }
-
   return (
     <div className="space-y-6">
-      <header className="flex flex-col gap-4 border-b border-line pb-5 sm:flex-row sm:items-end sm:justify-between">
+      <header className="border-b border-line pb-5">
         <div className="min-w-0">
           <Breadcrumbs fallback="Admin" />
           <h1 className="page-title">Users</h1>
           <p className="page-subtitle">
-            Open a customer to assign plans, grant credits, enable services, or permanently delete
-            the account (archived for analytics).
+            Everyone here signed up themselves. Open an account to assign plans, grant credits, enable
+            services, or permanently delete it (archived for analytics).
           </p>
         </div>
-        <button type="button" className="btn-primary shrink-0" onClick={openCreateModal}>
-          Create user
-        </button>
       </header>
 
       {error ? (
@@ -268,100 +205,6 @@ export function AdminUsers() {
           }}
         />
       ) : null}
-
-      <Modal
-        open={createOpen}
-        title="Create user"
-        subtitle="Add a customer or provider account"
-        onClose={closeCreateModal}
-        closeDisabled={creating}
-        size="md"
-        footer={
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={closeCreateModal}
-              disabled={creating}
-            >
-              Cancel
-            </button>
-            <button type="submit" form="create-user-form" className="btn-primary" disabled={creating}>
-              {creating ? "Creating…" : "Create user"}
-            </button>
-          </div>
-        }
-      >
-        <form id="create-user-form" className="grid gap-4 sm:grid-cols-2" onSubmit={onCreate}>
-          <label className="block space-y-1.5 sm:col-span-2">
-            <span className="field-label">Full name</span>
-            <input
-              className="input"
-              placeholder="Full name"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              required
-              minLength={2}
-              maxLength={120}
-              autoFocus
-            />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="field-label">Username</span>
-            <input
-              className="input"
-              placeholder="Unique username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              required
-              minLength={3}
-              maxLength={30}
-              pattern="[A-Za-z][A-Za-z0-9._\-]{2,29}"
-              title="3–30 chars; start with a letter; letters, numbers, . _ - only"
-            />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="field-label">Role</span>
-            <select
-              className="input"
-              value={role}
-              onChange={(e) => setRole(e.target.value as UserRole)}
-            >
-              <option value="user">User (customer)</option>
-              <option value="admin">Admin (provider)</option>
-            </select>
-          </label>
-          <label className="block space-y-1.5 sm:col-span-2">
-            <span className="field-label">Email</span>
-            <input
-              className="input"
-              placeholder="Email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </label>
-          <label className="block space-y-1.5 sm:col-span-2">
-            <span className="field-label">Password</span>
-            <PasswordInput
-              className="input"
-              placeholder="Strong password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              minLength={8}
-              maxLength={128}
-            />
-            <span className="field-hint">
-              8–128 characters. Common or easy-to-guess passwords are refused.
-            </span>
-          </label>
-          {createError ? (
-            <p className="sm:col-span-2 text-sm text-[var(--bad)]">{createError}</p>
-          ) : null}
-        </form>
-      </Modal>
     </div>
   );
 }

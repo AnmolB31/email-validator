@@ -87,7 +87,7 @@ All three work out of the box in development (emails are printed in the API log 
 | CAPTCHA on sign-up and "forgot password" | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Free at dash.cloudflare.com → Turnstile → Add widget (hostname = your domain). Set both or neither; without them there is no CAPTCHA. Cloudflare's test keys for local use are in `backend/.env.example`. |
 | Verification + password reset emails | `MAIL_SMTP_HOST`, `MAIL_SMTP_PORT`, `MAIL_SMTP_USERNAME`, `MAIL_SMTP_PASSWORD`, `MAIL_FROM` | Any SMTP relay (Brevo, SendGrid, Mailgun, SES, Postmark, or Google Workspace with an app password). Without it, in development the reset link is printed in the API log. |
 
-New email/password sign-ups must click the emailed link before they can use any service (`REQUIRE_EMAIL_VERIFICATION=true`, the default). Google sign-ups, admin-created accounts and accounts that existed before the upgrade are already verified; an admin can also verify a customer from the Users page.
+New email/password sign-ups must click the emailed link before they can use any service (`REQUIRE_EMAIL_VERIFICATION=true`, the default). Google sign-ups and accounts that existed before the upgrade are already verified; an admin can also verify a customer from the Users page.
 
 ### Where sign-ins come from
 

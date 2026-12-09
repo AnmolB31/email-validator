@@ -29,7 +29,6 @@ from app.schemas import (
     AdminAnalyticsResponse,
     AdminRevenue,
     AdminAssignPlanRequest,
-    AdminCreateUserRequest,
     AdminCreditGrantRequest,
     AdminCreditGrantResponse,
     AdminCreditPackGrantRequest,
@@ -50,7 +49,7 @@ from app.schemas import (
     UsersListResponse,
 )
 from app.services.geoip import locate
-from app.services.account_validation import assert_unique_email, assert_unique_username
+from app.services.account_validation import assert_unique_username
 from app.services.email_verification import mark_verified
 from app.services.credits import (
     ANNUAL_MONTHS_CHARGED,
@@ -61,7 +60,6 @@ from app.services.credits import (
     assign_plan,
     billing_label,
     credit,
-    ensure_wallet_for_new_user,
     get_or_create_wallet,
     grant_pack,
 )
@@ -316,35 +314,6 @@ def list_users(
         items=[user_to_public(u) for u in rows],
         total=total,
     )
-
-
-@router.post("/users", response_model=UserPublic, status_code=status.HTTP_201_CREATED)
-def create_user(
-    payload: AdminCreateUserRequest,
-    admin: User = Depends(require_admin),
-    db: Session = Depends(get_db),
-) -> UserPublic:
-    email = payload.email
-    username = payload.username
-    full_name = payload.full_name
-    assert_unique_email(db, email)
-    assert_unique_username(db, username)
-
-    user = User(
-        email=email,
-        username=username,
-        full_name=full_name,
-        password_hash=hash_password(payload.password),
-        role=payload.role,
-        is_active=True,
-        # The admin vouches for this address
-        email_verified_at=datetime.now(timezone.utc),
-    )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-    ensure_wallet_for_new_user(db, user, is_seed_admin=False)
-    return user_to_public(user)
 
 
 @router.patch("/users/{user_id}", response_model=UserPublic)

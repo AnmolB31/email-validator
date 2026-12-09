@@ -167,7 +167,7 @@ class Settings(BaseSettings):
 
     # Email verification at sign-up. When true, a new email/password account
     # can sign in but cannot use any service until it clicks the emailed link.
-    # (Google sign-ups, admin-created accounts and completed password resets
+    # (Google sign-ups and completed password resets
     # count as verified.)
     require_email_verification: bool = True
     email_verification_token_hours: int = 24

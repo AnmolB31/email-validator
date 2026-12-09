@@ -191,19 +191,6 @@ export async function listUsers(page = 1, pageSize = 50): Promise<UsersListRespo
   return apiRequest(`/api/v1/admin/users?page=${page}&page_size=${pageSize}`);
 }
 
-export async function createUser(payload: {
-  email: string;
-  username: string;
-  password: string;
-  full_name: string;
-  role: UserRole;
-}): Promise<AuthUser> {
-  return apiRequest("/api/v1/admin/users", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
 export async function updateUser(
   userId: number,
   payload: Partial<{
