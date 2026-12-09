@@ -50,9 +50,7 @@ export function Dashboard() {
 
   if (loading) {
     return (
-      <div className="py-16">
-        <LoadingSpinner label="Loading overview..." />
-      </div>
+      <LoadingSpinner page label="Loading overview…" />
     );
   }
 

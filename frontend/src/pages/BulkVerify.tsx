@@ -420,7 +420,7 @@ export function BulkVerify() {
             </div>
           </div>
 
-          {running ? <LoadingSpinner label="Validating emails..." /> : null}
+          {running ? <LoadingSpinner label="Validating emails…" /> : null}
 
           <KpiGrid cols={4}>
             <KpiTile
@@ -558,7 +558,7 @@ export function BulkVerify() {
                 ) : null}
                 {rowsLoading ? (
                   <div className="p-3">
-                    <LoadingSpinner label="Loading rows..." />
+                    <LoadingSpinner label="Loading rows…" />
                   </div>
                 ) : null}
               </div>

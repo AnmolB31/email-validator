@@ -45,7 +45,7 @@ export default function App() {
     <ErrorBoundary resetKey={pathname}>
     <Suspense
       fallback={
-        <div className="p-8">
+        <div className="flex min-h-screen items-center justify-center bg-[var(--bg)]">
           <LoadingSpinner />
         </div>
       }

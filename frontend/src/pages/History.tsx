@@ -92,7 +92,7 @@ export function History() {
       <div className="card overflow-hidden">
         {loading ? (
           <div className="p-6">
-            <LoadingSpinner label="Loading history..." />
+            <LoadingSpinner label="Loading history…" />
           </div>
         ) : error ? (
           <p className="p-6 text-sm text-bad">{error}</p>

@@ -31,9 +31,7 @@ export function AdminOverviewPage() {
 
   if (loading) {
     return (
-      <div className="py-16">
-        <LoadingSpinner label="Loading admin overview…" />
-      </div>
+      <LoadingSpinner page label="Loading admin overview…" />
     );
   }
 

@@ -728,3 +728,8 @@ html[data-theme="dark"] .art-inverse { filter: none; opacity: 0.9; }
 @media (prefers-reduced-motion: reduce) {
   .art { animation: none; }
 }
+
+/* LoadingSpinner: appears after a short pause so quick loads never flash it */
+.loader-in { animation: loader-in 0.25s ease-out 0.15s both; }
+@keyframes loader-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .loader-in { animation-duration: 0.01s; } }

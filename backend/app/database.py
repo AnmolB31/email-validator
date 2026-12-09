@@ -6,7 +6,7 @@ import logging
 from collections.abc import Generator
 from datetime import datetime, timezone
 
-from sqlalchemy import create_engine, event, inspect, text
+from sqlalchemy import create_engine, event, func, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -17,6 +17,14 @@ logger = logging.getLogger("vali-mail")
 
 class Base(DeclarativeBase):
     pass
+
+
+def utc_day(db: Session, column):
+    """A timestamp column's UTC calendar day as "YYYY-MM-DD", so daily charts are counted by the
+    database (GROUP BY) instead of loading every row into Python."""
+    if db.get_bind().dialect.name == "postgresql":
+        return func.to_char(func.timezone("UTC", column), "YYYY-MM-DD")
+    return func.date(column)  # SQLite stores the UTC wall-clock time as text
 
 
 def _is_sqlite(url: str) -> bool:
@@ -111,11 +119,21 @@ REDUNDANT_INDEXES = (
     # (random per write) and are never searched — lookups use email_blind_index
     "ix_verifications_original_email",
     "ix_verifications_normalized_email",
+    "ix_verifications_created_at",  # ix_verifications_created_status
+    "ix_verifications_email_blind_index",  # ix_verifications_user_blind_index
 )
 
 # (name, table, columns) — composite indexes matching the app's queries
 COMPOSITE_INDEXES = (
     ("ix_verifications_user_created", "verifications", "user_id, created_at"),
+    ("ix_verifications_created_status", "verifications", "created_at, status"),
+    (
+        "ix_verifications_user_status_created",
+        "verifications",
+        "user_id, status, created_at",
+    ),
+    ("ix_verifications_user_blind_index", "verifications", "user_id, email_blind_index"),
+    ("ix_users_created_at", "users", "created_at"),
     ("ix_bulk_jobs_user_created", "bulk_jobs", "user_id, created_at"),
     ("ix_credit_ledger_created_at", "credit_ledger", "created_at"),
     ("ix_password_reset_tokens_user_created", "password_reset_tokens", "user_id, created_at"),

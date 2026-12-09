@@ -1,4 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
+import { LoadingSpinner } from "../components/LoadingSpinner";
 import { PageHeader } from "../components/PageHeader";
 import { ServiceIcon } from "../components/ServiceIcon";
 import { useCredits } from "../credits/CreditsContext";
@@ -38,7 +39,7 @@ export function Services() {
       ) : null}
 
       {loading ? (
-        <p className="text-sm text-ink-mute">Loading your service access…</p>
+        <LoadingSpinner page label="Loading your service access…" />
       ) : columns.length === 0 ? (
         <div className="card px-6 py-10 text-sm text-[var(--ink-mute)]">
           No product services are enabled for your account yet. Contact your provider to enable

@@ -288,9 +288,7 @@ export function AdminAnalyticsPage() {
 
   if (loading) {
     return (
-      <div className="py-12">
-        <LoadingSpinner label="Loading analytics…" />
-      </div>
+      <LoadingSpinner page label="Loading analytics…" />
     );
   }
 

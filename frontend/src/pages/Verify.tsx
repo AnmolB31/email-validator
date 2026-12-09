@@ -107,7 +107,7 @@ export function Verify() {
         ) : null}
         {loading ? (
           <div className="mt-4">
-            <LoadingSpinner label="Running validation pipeline..." />
+            <LoadingSpinner label="Running validation pipeline…" />
           </div>
         ) : null}
         {error ? (

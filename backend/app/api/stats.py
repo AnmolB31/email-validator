@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.database import get_db
+from app.database import get_db, utc_day
 from app.deps import require_end_user
 from app.models import User, Verification
 from app.schemas import HistoryItem, StatsResponse
@@ -63,10 +63,7 @@ def get_stats(
     since = (datetime.now(timezone.utc) - timedelta(days=13)).replace(
         hour=0, minute=0, second=0, microsecond=0
     )
-    if db.get_bind().dialect.name == "postgresql":
-        day_expr = func.to_char(func.timezone("UTC", Verification.created_at), "YYYY-MM-DD")
-    else:  # SQLite stores the UTC wall-clock time as text
-        day_expr = func.date(Verification.created_at)
+    day_expr = utc_day(db, Verification.created_at)
     activity_rows = (
         apply_owner_scope(
             db.query(day_expr, Verification.status, func.count(Verification.id)).filter(

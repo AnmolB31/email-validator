@@ -59,7 +59,7 @@ export function EmailFinder() {
             {loading ? "Finding..." : "Find candidates"}
           </button>
         </div>
-        {loading ? <div className="sm:col-span-3"><LoadingSpinner label="Generating and scoring patterns..." /></div> : null}
+        {loading ? <div className="sm:col-span-3"><LoadingSpinner label="Generating and scoring patterns…" /></div> : null}
         {error ? <p className="sm:col-span-3 rounded-lg bg-bad-soft px-4 py-3 text-sm text-bad">{error}</p> : null}
       </form>
 

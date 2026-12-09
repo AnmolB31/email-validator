@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { LoadingSpinner } from "../components/LoadingSpinner";
 import { Logo } from "../components/Logo";
 import { SignInNotice } from "../components/SignInNotice";
 import { VerifyEmailGate } from "../components/VerifyEmailGate";
@@ -145,7 +146,13 @@ export function AppLayout() {
 
       <main className="shell page w-full flex-1">
         <SignInNotice />
-        {needsVerification ? <VerifyEmailGate /> : <Outlet />}
+        {needsVerification ? (
+          <VerifyEmailGate />
+        ) : (
+          <Suspense fallback={<LoadingSpinner page />}>
+            <Outlet />
+          </Suspense>
+        )}
       </main>
 
       <footer className="border-t border-line bg-[var(--bg-soft)]">

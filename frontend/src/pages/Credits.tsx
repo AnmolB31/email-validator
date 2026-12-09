@@ -38,9 +38,7 @@ export function CreditsPage() {
 
   if (loading) {
     return (
-      <div className="py-16">
-        <LoadingSpinner label="Loading wallet…" />
-      </div>
+      <LoadingSpinner page label="Loading wallet…" />
     );
   }
 

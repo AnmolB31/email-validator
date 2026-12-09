@@ -75,7 +75,7 @@ export function AccountPage() {
   }, []);
 
   if (loadError) return <p className="alert alert-error">{loadError}</p>;
-  if (!profile) return <LoadingSpinner label="Loading your account…" />;
+  if (!profile) return <LoadingSpinner page label="Loading your account…" />;
 
   return (
     <div className="space-y-6">

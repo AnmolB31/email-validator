@@ -32,9 +32,7 @@ export function AdminSystemPage() {
 
   if (loading) {
     return (
-      <div className="py-16">
-        <LoadingSpinner label="Checking system…" />
-      </div>
+      <LoadingSpinner page label="Checking system…" />
     );
   }
 

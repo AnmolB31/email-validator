@@ -61,9 +61,7 @@ export function AdminPlansPage() {
 
   if (loading) {
     return (
-      <div className="py-16">
-        <LoadingSpinner label="Loading pricing…" />
-      </div>
+      <LoadingSpinner page label="Loading pricing…" />
     );
   }
 

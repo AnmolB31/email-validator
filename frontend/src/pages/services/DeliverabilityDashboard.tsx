@@ -62,7 +62,7 @@ export function DeliverabilityDashboard() {
       subtitle="Combine list-quality outcomes with live domain authentication health in one overview."
     >
       {loading ? (
-        <div className="card p-6"><LoadingSpinner label="Loading deliverability metrics..." /></div>
+        <div className="card p-6"><LoadingSpinner label="Loading deliverability metrics…" /></div>
       ) : error && !stats ? (
         <div className="card border-bad bg-bad-soft p-5 text-bad">{error}</div>
       ) : (

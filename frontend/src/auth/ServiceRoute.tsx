@@ -10,9 +10,7 @@ export function ServiceRoute({ service }: { service: string }) {
 
   if (loading) {
     return (
-      <div className="py-16">
-        <LoadingSpinner label="Checking service access…" />
-      </div>
+      <LoadingSpinner page label="Checking service access…" />
     );
   }
 

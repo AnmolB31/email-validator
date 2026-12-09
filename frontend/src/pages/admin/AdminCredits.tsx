@@ -110,9 +110,7 @@ export function AdminCreditsPage() {
 
   if (loading) {
     return (
-      <div className="py-16">
-        <LoadingSpinner label="Loading credit tools…" />
-      </div>
+      <LoadingSpinner page label="Loading credit tools…" />
     );
   }
 

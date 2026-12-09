@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { LoadingSpinner } from "../components/LoadingSpinner";
 import { Logo } from "../components/Logo";
 import { SignInNotice } from "../components/SignInNotice";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -117,7 +119,9 @@ export function AdminLayout() {
 
           <main className="page flex-1 px-4 md:px-8">
             <SignInNotice />
-            <Outlet />
+            <Suspense fallback={<LoadingSpinner page />}>
+              <Outlet />
+            </Suspense>
           </main>
         </div>
       </div>

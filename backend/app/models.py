@@ -44,6 +44,8 @@ class User(Base):
         ),
         Index("ix_users_role", "role"),
         Index("ix_users_plan", "plan"),
+        # Admin user list: newest accounts first
+        Index("ix_users_created_at", "created_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -314,10 +316,14 @@ class Verification(Base):
             name="ck_verifications_score_range",
         ),
         Index("ix_verifications_status_created", "status", "created_at"),
-        Index("ix_verifications_created_at", "created_at"),
+        # Retention purge (created_at) + admin daily chart, counted from the index alone
+        Index("ix_verifications_created_status", "created_at", "status"),
         # History / stats: "my verifications, newest first"
         Index("ix_verifications_user_created", "user_id", "created_at"),
-        Index("ix_verifications_email_blind_index", "email_blind_index"),
+        # Dashboard counts per status and the history status filter, from the index alone
+        Index("ix_verifications_user_status_created", "user_id", "status", "created_at"),
+        # History search: one user's checks of one address
+        Index("ix_verifications_user_blind_index", "user_id", "email_blind_index"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

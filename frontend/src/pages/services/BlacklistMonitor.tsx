@@ -46,7 +46,7 @@ export function BlacklistMonitor() {
             {loading ? "Checking..." : "Check blacklists"}
           </button>
         </div>
-        {loading ? <div className="mt-4"><LoadingSpinner label="Querying DNSBLs..." /></div> : null}
+        {loading ? <div className="mt-4"><LoadingSpinner label="Querying DNSBLs…" /></div> : null}
         {error ? <p className="mt-4 rounded-lg bg-bad-soft px-4 py-3 text-sm text-bad">{error}</p> : null}
       </form>
 

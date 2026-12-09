@@ -113,9 +113,7 @@ export function AdminMonitoringPage() {
 
   if (loading) {
     return (
-      <div className="py-16">
-        <LoadingSpinner label="Loading monitoring…" />
-      </div>
+      <LoadingSpinner page label="Loading monitoring…" />
     );
   }
 

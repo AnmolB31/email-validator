@@ -2,11 +2,11 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.database import check_database, database_backend_label, get_db
+from app.database import check_database, database_backend_label, get_db, utc_day
 from app.deps import require_admin
 from app.models import (
     EnterpriseInquiry,
@@ -594,19 +594,21 @@ def admin_analytics(
             return 0.0
         return round((status_distribution.get(key, 0) / verifications_total) * 100, 1)
 
+    # Counted per day by the database: loading every row of the window into Python took seconds
+    verify_day = utc_day(db, Verification.created_at)
     activity_rows = (
-        db.query(Verification)
+        db.query(verify_day, Verification.status, func.count(Verification.id))
         .filter(Verification.created_at >= since_14)
-        .order_by(Verification.created_at.asc())
+        .group_by(verify_day, Verification.status)
         .all()
     )
     buckets: dict[str, dict[str, int]] = defaultdict(
         lambda: {"valid": 0, "invalid": 0, "risky": 0, "unknown": 0, "total": 0}
     )
-    for row in activity_rows:
-        day = row.created_at.astimezone(timezone.utc).strftime("%Y-%m-%d")
-        buckets[day][row.status] = buckets[day].get(row.status, 0) + 1
-        buckets[day]["total"] += 1
+    for day, row_status, count in activity_rows:
+        day = str(day)[:10]
+        buckets[day][row_status] = buckets[day].get(row_status, 0) + int(count)
+        buckets[day]["total"] += int(count)
     for item in deleted_archives:
         for day, payload in (item["activity_by_day"] or {}).items():
             if day not in since_14_dates:
@@ -622,12 +624,21 @@ def admin_analytics(
 
     burn_buckets: dict[str, int] = defaultdict(int)
     grant_buckets: dict[str, int] = defaultdict(int)
-    for row in db.query(CreditLedger).filter(CreditLedger.created_at >= since_14).all():
-        day = row.created_at.astimezone(timezone.utc).strftime("%Y-%m-%d")
-        if row.delta < 0:
-            burn_buckets[day] += -row.delta
-        elif row.delta > 0:
-            grant_buckets[day] += row.delta
+    ledger_day = utc_day(db, CreditLedger.created_at)
+    ledger_rows = (
+        db.query(
+            ledger_day,
+            func.sum(case((CreditLedger.delta < 0, -CreditLedger.delta), else_=0)),
+            func.sum(case((CreditLedger.delta > 0, CreditLedger.delta), else_=0)),
+        )
+        .filter(CreditLedger.created_at >= since_14)
+        .group_by(ledger_day)
+        .all()
+    )
+    for day, day_spent, day_granted in ledger_rows:
+        day = str(day)[:10]
+        burn_buckets[day] += int(day_spent or 0)
+        grant_buckets[day] += int(day_granted or 0)
     for item in deleted_archives:
         for day, payload in (item["credits_by_day"] or {}).items():
             if day not in since_14_dates:
