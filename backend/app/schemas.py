@@ -61,6 +61,10 @@ class ForgotPasswordRequest(BaseModel):
     captcha_token: str | None = Field(default=None, max_length=4096)
 
 
+class NewsletterRequest(BaseModel):
+    email: EmailStr
+
+
 class ResetTokenRequest(BaseModel):
     token: str = Field(..., min_length=20, max_length=200)
 
@@ -193,6 +197,7 @@ class AdminSessionItem(BaseModel):
     expires_at: datetime
     revoked_at: datetime | None
     ip_address: str | None
+    location: str | None = None  # "City, Region, Country" of ip_address
     user_agent: str | None
     is_active: bool
 

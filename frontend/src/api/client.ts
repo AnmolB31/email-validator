@@ -101,3 +101,11 @@ export async function checkHealth(): Promise<{
 }> {
   return apiRequest("/health");
 }
+
+export async function subscribeNewsletter(email: string): Promise<string> {
+  const data = await apiRequest<{ message: string }>("/api/v1/newsletter", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+  return data.message;
+}

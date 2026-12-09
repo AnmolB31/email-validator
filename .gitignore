@@ -130,3 +130,8 @@ Thumbs.db
 desktop.ini
 # Personal Claude Code settings (shared .claude/settings.json is fine to commit)
 .claude/settings.local.json
+
+# IP location database (downloaded at runtime, ~130 MB)
+*.mmdb
+*.mmdb.gz
+backend/geoip/

@@ -13,13 +13,14 @@ from app.api import (
     bulk,
     credits,
     history,
+    newsletter,
     profile,
     services,
     stats,
     verify,
     webhooks,
 )
-from app.services import retention
+from app.services import geoip, retention
 from app.config import get_settings, validate_production_settings
 from app.database import check_database, database_backend_label, init_db
 from app.middleware import RateLimitMiddleware, RequestContextMiddleware
@@ -59,8 +60,10 @@ async def lifespan(_: FastAPI):
     # Pick up bulk jobs interrupted by a restart/deploy
     bulk.resume_interrupted_jobs()
     retention.start_retention_worker()
+    geoip.start_geoip_worker()
     yield
     retention.stop_retention_worker()
+    geoip.stop_geoip_worker()
     logger.info("Vali-Mail shutdown")
 
 
@@ -118,6 +121,7 @@ app.include_router(services.router)
 app.include_router(webhooks.router)
 app.include_router(account.router)
 app.include_router(profile.router)
+app.include_router(newsletter.router)
 
 
 @app.exception_handler(RequestValidationError)

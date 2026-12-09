@@ -16,6 +16,7 @@ from app.database import get_db
 from app.deps import get_current_user
 from app.models import User
 from app.schemas import MessageResponse, UserPublic
+from app.services.geoip import locate
 from app.services.account_events import recent_events
 from app.services.account_settings import (
     change_password,
@@ -51,6 +52,7 @@ class AccountEventOut(BaseModel):
     event_type: str
     detail: str | None = None
     ip_address: str | None = None
+    location: str | None = None  # "City, Region, Country" of ip_address
     created_at: datetime
 
 
@@ -111,6 +113,7 @@ def _profile(db: Session, user: User) -> AccountProfile:
                 event_type=e.event_type,
                 detail=e.detail,
                 ip_address=e.ip_address,
+                location=locate(e.ip_address),
                 created_at=e.created_at,
             )
             for e in recent_events(db, user)
@@ -208,7 +211,11 @@ def list_events(
 ) -> list[AccountEventOut]:
     return [
         AccountEventOut(
-            event_type=e.event_type, detail=e.detail, ip_address=e.ip_address, created_at=e.created_at
+            event_type=e.event_type,
+            detail=e.detail,
+            ip_address=e.ip_address,
+            location=locate(e.ip_address),
+            created_at=e.created_at,
         )
         for e in recent_events(db, user, limit=limit)
     ]

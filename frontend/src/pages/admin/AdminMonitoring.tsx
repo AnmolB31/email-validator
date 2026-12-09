@@ -171,7 +171,7 @@ export function AdminMonitoringPage() {
                   <th className="px-5 py-3">User</th>
                   <th className="px-3 py-3">Role</th>
                   <th className="px-3 py-3">Started</th>
-                  <th className="px-3 py-3">IP</th>
+                  <th className="px-3 py-3">Location / IP</th>
                   <th className="px-3 py-3" />
                 </tr>
               </thead>
@@ -183,7 +183,10 @@ export function AdminMonitoringPage() {
                     <td className="px-3 py-3 text-[var(--ink-soft)]">
                       {new Date(s.created_at).toLocaleString()}
                     </td>
-                    <td className="px-3 py-3 text-[var(--ink-soft)]">{s.ip_address || "—"}</td>
+                    <td className="px-3 py-3">
+                      {s.location ? <span className="block text-[var(--ink)]">{s.location}</span> : null}
+                      <span className="font-mono text-xs text-[var(--ink-mute)]">{s.ip_address || "—"}</span>
+                    </td>
                     <td className="px-3 py-3 text-right">
                       <button
                         type="button"
@@ -198,6 +201,11 @@ export function AdminMonitoringPage() {
                 ))}
               </tbody>
             </table>
+            <p className="border-t border-[var(--line)] px-5 py-2 text-right text-[11px] text-[var(--ink-mute)]">
+              <a href="https://db-ip.com" target="_blank" rel="noreferrer" className="hover:underline">
+                IP Geolocation by DB-IP
+              </a>
+            </p>
           </div>
         )}
       </section>

@@ -89,6 +89,10 @@ All three work out of the box in development (emails are printed in the API log 
 
 New email/password sign-ups must click the emailed link before they can use any service (`REQUIRE_EMAIL_VERIFICATION=true`, the default). Google sign-ups, admin-created accounts and accounts that existed before the upgrade are already verified; an admin can also verify a customer from the Users page.
 
+### Where sign-ins come from
+
+Admin → Monitoring → Active sessions and each user's Security activity show the city, region and country next to every IP address. The lookup runs on your own server in the free [DB-IP](https://db-ip.com) "IP to City Lite" database (CC BY 4.0, credited under each table), so no IP address is sent to a third party. The ~130 MB file is downloaded to `STORAGE_DIR/geoip` on first start and refreshed monthly; until then, or with `GEOIP_ENABLED=false`, only the IP is shown. Private addresses (including `::1` when you run it locally) show as "Local network".
+
 ### Public website and SEO
 
 Visitors who are not signed in see the public website at `/` (features, live pricing from `GET /api/v1/credits/catalog`, API overview, FAQ); signed-in users still get their dashboard there. For the page's canonical link, social-preview tags (`public/og-image.png`), `robots.txt` and `sitemap.xml`, build the frontend with `VITE_SITE_URL=https://your-domain` (the Hostinger `docker-compose.yml` passes `https://${DOMAIN}` automatically; on Netlify set it under Site settings → Environment variables).

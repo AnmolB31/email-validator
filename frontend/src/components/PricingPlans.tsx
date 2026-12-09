@@ -279,6 +279,7 @@ export function PricingPlans({
                     className={[
                       "card relative flex flex-col p-5 transition",
                       plan.popular || active || selected ? activeCard : idleCard,
+                      plan.popular ? "plan-glow" : "",
                     ].join(" ")}
                   >
                     {plan.popular ? (

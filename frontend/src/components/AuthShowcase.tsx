@@ -215,8 +215,8 @@ export function ChecksMarquee() {
     </span>
   );
   return (
-    <div className="auth-marquee">
-      <div className="auth-marquee-track">
+    <div className="marquee">
+      <div className="marquee-track">
         <ul className="flex" aria-label="Checks Vali-Mail runs">
           {MARQUEE.map((t) => (
             <li key={t}>{item(t, t)}</li>

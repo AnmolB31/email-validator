@@ -12,6 +12,7 @@ DATA_DIR = Path(__file__).resolve().parent / "data"
 _STORAGE_DIR = Path(os.environ.get("STORAGE_DIR") or BASE_DIR)
 UPLOAD_DIR = _STORAGE_DIR / "uploads"
 RESULTS_DIR = _STORAGE_DIR / "results"
+GEOIP_DIR = _STORAGE_DIR / "geoip"
 
 
 class Settings(BaseSettings):
@@ -114,6 +115,11 @@ class Settings(BaseSettings):
     # Data retention: uploads, result files and verification rows older than
     # this are deleted automatically (0 = keep forever; not recommended).
     data_retention_days: int = 30
+
+    # Location (city, region, country) next to sign-in IP addresses, looked up
+    # on this server in the free DB-IP Lite database (no IP leaves the server).
+    # The ~130 MB file is downloaded to STORAGE_DIR/geoip and refreshed monthly.
+    geoip_enabled: bool = True
 
     # Behind Caddy/Nginx set true so rate limits use the real client IP.
     trust_proxy_headers: bool = False

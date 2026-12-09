@@ -8,6 +8,7 @@ alembic==1.14.0
 email-validator==2.2.0
 dnspython==2.7.0
 idna==3.21
+maxminddb==3.3.0
 python-multipart==0.0.20
 python-dotenv==1.0.1
 httpx==0.28.1

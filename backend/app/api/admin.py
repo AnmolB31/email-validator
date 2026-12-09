@@ -48,6 +48,7 @@ from app.schemas import (
     UserPublic,
     UsersListResponse,
 )
+from app.services.geoip import locate
 from app.services.account_validation import assert_unique_email, assert_unique_username
 from app.services.email_verification import mark_verified
 from app.services.credits import (
@@ -180,6 +181,7 @@ def list_sessions(
                 expires_at=session.expires_at,
                 revoked_at=session.revoked_at,
                 ip_address=session.ip_address,
+                location=locate(session.ip_address),
                 user_agent=session.user_agent,
                 is_active=active,
             )

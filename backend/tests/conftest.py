@@ -12,3 +12,5 @@ os.environ["REQUIRE_EMAIL_VERIFICATION"] = "false"
 # CAPTCHA off for the suite (test_captcha.py turns it on), even if a local .env sets keys
 os.environ["TURNSTILE_SITE_KEY"] = ""
 os.environ["TURNSTILE_SECRET_KEY"] = ""
+# No 130 MB IP-location download during tests (test_geoip.py fakes the database)
+os.environ["GEOIP_ENABLED"] = "false"

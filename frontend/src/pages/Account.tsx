@@ -397,6 +397,7 @@ function ActivitySection({ events, lastLogin }: { events: AccountEvent[]; lastLo
               </div>
               <p className="text-xs text-ink-mute">
                 {fmt(e.created_at)}
+                {e.location ? ` · ${e.location}` : ""}
                 {e.ip_address ? ` · ${e.ip_address}` : ""}
               </p>
             </li>
@@ -405,6 +406,13 @@ function ActivitySection({ events, lastLogin }: { events: AccountEvent[]; lastLo
       ) : (
         <p className="text-sm text-ink-mute">No activity recorded yet.</p>
       )}
+      {events.some((e) => e.location) ? (
+        <p className="mt-2 text-right text-[11px] text-ink-mute">
+          <a href="https://db-ip.com" target="_blank" rel="noreferrer" className="hover:underline">
+            IP Geolocation by DB-IP
+          </a>
+        </p>
+      ) : null}
     </Section>
   );
 }

@@ -63,6 +63,8 @@ export type AdminSession = {
   expires_at: string;
   revoked_at: string | null;
   ip_address: string | null;
+  /** "City, Region, Country" of ip_address, when known */
+  location?: string | null;
   user_agent: string | null;
   is_active: boolean;
 };

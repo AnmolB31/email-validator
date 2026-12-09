@@ -52,6 +52,8 @@ export interface AccountEvent {
   event_type: string;
   detail: string | null;
   ip_address: string | null;
+  /** "City, Region, Country" of ip_address, when known */
+  location?: string | null;
   created_at: string;
 }
 
