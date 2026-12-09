@@ -12,6 +12,7 @@ import { Login } from "./pages/Login";
 import { Register } from "./pages/Register";
 import { ForgotPassword } from "./pages/ForgotPassword";
 import { ResetPassword } from "./pages/ResetPassword";
+import { Unsubscribe } from "./pages/Unsubscribe";
 import { VerifyEmail } from "./pages/VerifyEmail";
 import { Services } from "./pages/Services";
 import { Verify } from "./pages/Verify";
@@ -56,6 +57,7 @@ export default function App() {
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/verify-email" element={<VerifyEmail />} />
+      <Route path="/unsubscribe" element={<Unsubscribe />} />
 
       {/* End-user product workspace — admins are redirected away */}
       <Route element={<ProtectedRoute />}>

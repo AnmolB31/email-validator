@@ -20,13 +20,17 @@ from app.config import get_settings
 logger = logging.getLogger("vali-mail.mail")
 
 
-def _build(to: str, subject: str, text: str, html: str | None) -> EmailMessage:
+def _build(
+    to: str, subject: str, text: str, html: str | None, headers: dict[str, str] | None = None
+) -> EmailMessage:
     settings = get_settings()
     msg = EmailMessage()
     msg["From"] = settings.mail_from
     msg["To"] = to
     msg["Subject"] = subject
     msg["Message-ID"] = make_msgid(domain=settings.mail_from.rsplit("@", 1)[-1].strip("> "))
+    for name, value in (headers or {}).items():
+        msg[name] = value
     msg.set_content(text)
     if html:
         msg.add_alternative(html, subtype="html")
@@ -36,7 +40,9 @@ def _build(to: str, subject: str, text: str, html: str | None) -> EmailMessage:
 BREVO_URL = "https://api.brevo.com/v3/smtp/email"
 
 
-def _send_brevo(to: str, subject: str, text: str, html: str | None) -> bool:
+def _send_brevo(
+    to: str, subject: str, text: str, html: str | None, headers: dict[str, str] | None = None
+) -> bool:
     settings = get_settings()
     name, address = parseaddr(settings.mail_from)
     payload = {
@@ -45,6 +51,7 @@ def _send_brevo(to: str, subject: str, text: str, html: str | None) -> bool:
         "subject": subject,
         "textContent": text,
         **({"htmlContent": html} if html else {}),
+        **({"headers": headers} if headers else {}),
     }
     try:
         res = httpx.post(
@@ -64,15 +71,17 @@ def _send_brevo(to: str, subject: str, text: str, html: str | None) -> bool:
     return True
 
 
-def send_email_now(to: str, subject: str, text: str, html: str | None = None) -> bool:
+def send_email_now(
+    to: str, subject: str, text: str, html: str | None = None, headers: dict[str, str] | None = None
+) -> bool:
     """Send synchronously. Returns False (and logs) on failure; never raises."""
     settings = get_settings()
     if not settings.mail_enabled:
         logger.warning("No mail provider configured; email to %s not sent (%s)", to, subject)
         return False
     if settings.brevo_api_key.strip():
-        return _send_brevo(to, subject, text, html)
-    msg = _build(to, subject, text, html)
+        return _send_brevo(to, subject, text, html, headers)
+    msg = _build(to, subject, text, html, headers)
     security = settings.mail_smtp_security.strip().lower()
     context = ssl.create_default_context()
     try:
@@ -96,8 +105,10 @@ def send_email_now(to: str, subject: str, text: str, html: str | None = None) ->
         return False
 
 
-def send_email(to: str, subject: str, text: str, html: str | None = None) -> None:
+def send_email(
+    to: str, subject: str, text: str, html: str | None = None, headers: dict[str, str] | None = None
+) -> None:
     """Send in the background so the HTTP response time does not reveal anything."""
     threading.Thread(
-        target=send_email_now, args=(to, subject, text, html), name="mail", daemon=True
+        target=send_email_now, args=(to, subject, text, html, headers), name="mail", daemon=True
     ).start()

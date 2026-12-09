@@ -102,6 +102,15 @@ export async function checkHealth(): Promise<{
   return apiRequest("/health");
 }
 
+/** From the link in a newsletter email: e = address, t = its signed token. */
+export async function unsubscribeNewsletter(e: string, t: string): Promise<string> {
+  const data = await apiRequest<{ message: string }>(
+    `/api/v1/newsletter/unsubscribe?${new URLSearchParams({ e, t }).toString()}`,
+    { method: "POST" }
+  );
+  return data.message;
+}
+
 export async function subscribeNewsletter(email: string): Promise<string> {
   const data = await apiRequest<{ message: string }>("/api/v1/newsletter", {
     method: "POST",

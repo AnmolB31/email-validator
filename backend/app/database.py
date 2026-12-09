@@ -179,6 +179,7 @@ def ensure_schema_upgrades() -> None:
         _ensure_column(conn, "users", "mfa_enabled_at", "TIMESTAMP")
         _ensure_column(conn, "users", "mfa_last_step", "INTEGER")
         _ensure_column(conn, "users", "mfa_recovery_codes", "TEXT")
+        _ensure_column(conn, "newsletter_subscribers", "unsubscribed_at", "TIMESTAMP")
         _ensure_column(
             conn,
             "email_verification_tokens",

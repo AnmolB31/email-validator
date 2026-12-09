@@ -637,6 +637,9 @@ class NewsletterSubscriber(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, server_default=func.now(), nullable=False
     )
+    # Set when they unsubscribe. The row stays, so the address is never mailed again
+    # unless they subscribe again themselves.
+    unsubscribed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class LoginThrottle(Base):

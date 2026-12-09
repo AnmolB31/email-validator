@@ -179,6 +179,8 @@ class Settings(BaseSettings):
     password_reset_cooldown_seconds: int = 60
     # Public URL of the web app, used in emailed links. Empty = FRONTEND_ORIGIN.
     frontend_base_url: str = ""
+    # Public address of the API, only when it is not on the app's own domain (e.g. Render)
+    public_api_base_url: str = ""
 
     # Outbound email (password reset etc.) — any SMTP relay: Gmail/Workspace
     # app password, SendGrid, Mailgun, Amazon SES, Brevo, Postmark…
@@ -243,6 +245,12 @@ class Settings(BaseSettings):
     @property
     def public_app_url(self) -> str:
         return (self.frontend_base_url or self.frontend_origin).rstrip("/")
+
+    @property
+    def public_api_url(self) -> str:
+        """Where mail apps reach the API (one-click unsubscribe). Same site by default
+        (Caddy serves /api next to the app); set PUBLIC_API_BASE_URL when the API is elsewhere."""
+        return (self.public_api_base_url or self.public_app_url).rstrip("/")
 
     @property
     def mail_enabled(self) -> bool:
