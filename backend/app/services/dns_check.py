@@ -51,7 +51,7 @@ def check_dns_mx(domain: str) -> DnsResult:
             del _dns_cache[normalized_domain]
 
     result = _lookup_dns_mx(normalized_domain)
-    if _cacheable_dns_result(result):
+    if is_definite_dns(result):
         with _dns_cache_lock:
             _dns_cache[normalized_domain] = (
                 time.monotonic() + _DNS_CACHE_TTL_SECONDS,
@@ -78,8 +78,8 @@ def _copy_dns_result(result: DnsResult) -> DnsResult:
     )
 
 
-def _cacheable_dns_result(result: DnsResult) -> bool:
-    """Cache definitive answers only; never cache a transient failure."""
+def is_definite_dns(result: DnsResult) -> bool:
+    """False for a transient failure (timeout, SERVFAIL): never cached, worth one retry."""
     reasons = " ".join((result.domain_reason or "", result.mx_reason or "")).lower()
     return not any(marker in reasons for marker in _DNS_CACHE_TRANSIENT_MARKERS)
 

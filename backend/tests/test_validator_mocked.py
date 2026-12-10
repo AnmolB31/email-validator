@@ -182,3 +182,14 @@ def test_yandex_no_such_user_is_invalid():
     result = _verify_with_reply("gone@company-vm.ru", 550, "5.7.1 No such user!", mx="mx.yandex.net")
     assert result.status == "invalid"
     assert result.sub_status == "mailbox_not_found"
+
+
+def test_slow_dns_lookup_is_retried_once():
+    slow = DnsResult(domain_ok=False, mx_ok=False, domain_reason="DNS lookup timed out", mx_reason="MX lookup timed out")
+    gone = DnsResult(domain_ok=False, mx_ok=False, domain_reason="Domain does not exist (NXDOMAIN)", mx_reason="No MX")
+    with patch("app.services.validator.check_dns_mx", side_effect=[slow, gone]) as dns_mock:
+        assert validate_email_address("a@retry-me.example", include_domain_age=False).status == "invalid"
+    assert dns_mock.call_count == 2
+    with patch("app.services.validator.check_dns_mx", side_effect=[slow, slow]) as dns_mock:
+        assert validate_email_address("a@retry-me.example", include_domain_age=False).status == "unknown"
+    assert dns_mock.call_count == 2

@@ -111,7 +111,8 @@ Both use the same checks and the same scoring as a single address. Only the orde
 - Empty → invalid ("Email address is empty").
 - Longer than 254 characters (`max_email_length`) → invalid.
 - Otherwise the library checks the address against the email standards (RFC 5321/5322): the parts before and after the `@`, allowed characters, dot placement and international domain names. It also produces a **normalized** form (for example, the domain in lowercase).
-- **Gmail usernames** (`gmail.com`, `googlemail.com`) may only contain letters, numbers and dots; anything after `+` is a free tag. `john_doe@`, `john-doe@` or `josé@gmail.com` can never exist, so they are invalid without any probe.
+- **Gmail usernames** (`gmail.com`, `googlemail.com`) may only contain letters, numbers and dots; anything after `+` is a free tag. `john_doe@`, `john-doe@` or `josé@gmail.com` can never exist, so they are invalid without any probe. Nor can names shorter than 6 or longer than 30 characters (`test@gmail.com`).
+- **Outlook, Yahoo, iCloud and AOL names** may also contain `-` and `_`, but nothing else, so `o'brien@outlook.com` is invalid.
 
 **International addresses** are supported: domains in other scripts (`test@münchen.de`, `用户@例子.广告`) and mailbox names with accented or non-Latin letters (`josé@empresa.es`). See 3.5 for how they are checked.
 
@@ -140,7 +141,7 @@ Definite answers are cached for 60 seconds. Inconclusive ones are never cached, 
 
 ### 3.3 Disposable: is it a throwaway inbox?
 
-**Code:** `services/disposable_check.py`, data in `app/data/disposable_domains.txt` (about 14,000 domains, from two public lists; refresh weekly with `scripts/update_disposable_domains.py`).
+**Code:** `services/disposable_check.py`, data in `app/data/disposable_domains.txt` (about 17,000 domains and throwaway mail servers, from three public lists; refresh weekly with `scripts/update_disposable_domains.py`).
 
 Two ways to be flagged:
 
@@ -241,7 +242,7 @@ For catch-all addresses there is also a **catch-all score from 1 to 10**: a gues
 
 | Field | How it is worked out | Affects the verdict? |
 |---|---|---|
-| `did_you_mean` (typo) | A built-in list (`gmial.com` → `gmail.com`, `hotmial.com` → `hotmail.com`…). Otherwise, the domain is within 2 edits of a free provider. A domain that really receives mail only counts if it is 1 edit from Gmail, Yahoo, Hotmail or Outlook and not a known real domain (so `ge.com` is never a typo of `me.com`). Disposable domains are never "typos". | **Yes**: −30 points and **Risky** |
+| `did_you_mean` (typo) | A built-in list (`gmial.com` → `gmail.com`, `hotmial.com` → `hotmail.com`…). Otherwise, the domain is within 2 edits of a free provider. A domain that really receives mail only counts if it is 1 edit (two swapped letters are one) from a big provider such as Gmail, Yahoo, Hotmail, Outlook, iCloud or Comcast, or differs only by digits, repeated letters or a `.co`/`.cm` ending, and is not a known real domain (so `ge.com` is never a typo of `me.com`). Disposable domains are never "typos". | **Yes**: −30 points and **Risky** |
 | `free_email` | The domain is in `app/data/free_email_domains.txt` (Gmail, Yahoo, Outlook…) | No |
 | `smtp_provider` | Recognized from the first MX host's name: google, microsoft, zoho, proofpoint, mimecast, godaddy… | No |
 | `mx_record` | The highest-priority MX host | No |
@@ -435,6 +436,7 @@ Results-file columns:
 - **Stored:** each result is saved in the `verifications` table.
 - **Encryption:** the email address, the reason and the details are **encrypted at rest** (`DATA_ENCRYPTION_KEY`). A one-way "blind index" lets the system look an address up without storing it in readable form.
 - **Bulk rows are kept small:** status, reasons and sub-status only. The full detail lives in the results file.
+- **Files:** uploaded lists and result files are encrypted on disk with the same key.
 - **Deletion:** results older than **30 days** (`DATA_RETENTION_DAYS`) are deleted automatically.
 
 ---
@@ -519,7 +521,7 @@ When it says **Ready**, closed mailboxes on company domains are detected as Inva
 - tests outbound port 25 and turns mailbox checks off if the port is blocked (otherwise every address would come back Unknown)
 - prints the DNS records to add: an A record for the mail name, reverse DNS (PTR, set in hPanel → VPS → Settings), and SPF on your domain including the VPS IP
 
-Once the readiness check shows Google ✓, setting `SMTP_PROBE_MAJOR_PROVIDERS=gmail.com,googlemail.com` makes non-existent Gmail addresses come back Invalid instead of Valid (medium).
+`SMTP_PROBE_MAJOR_PROVIDERS=gmail.com,googlemail.com` (the default in `deploy/hostinger/.env.example`) makes non-existent Gmail addresses come back Invalid instead of Valid (medium). Empty it if the readiness check does not show Google ✓.
 
 **Outlook.com, Hotmail and GMX** use one wording, "mailbox unavailable", both for a missing mailbox and for refusing our server, so alone it stays Unknown. Create a free Outlook.com account, set `SMTP_CONTROL_MAILBOXES` to its address, and add `outlook.com,hotmail.com,live.com,msn.com` to `SMTP_PROBE_MAJOR_PROVIDERS`. After each such refusal the app asks the same server about your mailbox: if it accepts yours, the other address is Invalid; if it refuses yours too, we are blocked and the result stays Unknown. No mail is sent.
 

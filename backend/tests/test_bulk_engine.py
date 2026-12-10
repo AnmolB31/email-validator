@@ -312,13 +312,13 @@ def test_user_allow_and_block_lists_override(smtp_env, monkeypatch):
     rules = UserRules(allow=frozenset({"corp-vm.com"}), block=frozenset({"bad.guy@gmail.com"}))
     engine = be.BulkEngine(rules=rules)
     out = {}
-    for batch in engine.run(["zed@corp-vm.com", "bad.guy@gmail.com", "good@gmail.com"]):
+    for batch in engine.run(["zed@corp-vm.com", "bad.guy@gmail.com", "good.guy@gmail.com"]):
         for idx, r in batch:
             out[r.email] = r
     assert out["zed@corp-vm.com"].status == "valid"
     assert out["zed@corp-vm.com"].sub_status == "allowed_by_your_list"
     assert out["bad.guy@gmail.com"].status == "invalid"
-    assert out["good@gmail.com"].status == "valid"
+    assert out["good.guy@gmail.com"].status == "valid"
     assert engine.stats.smtp_domains == 0  # nothing needed probing
 
 

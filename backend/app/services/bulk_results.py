@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import csv
+import io
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app.services.privacy import read_encrypted_file, write_encrypted_file
 from app.services.validator import ValidationResult
 
 STATUSES = ("valid", "risky", "invalid", "unknown")
@@ -82,29 +84,26 @@ def result_to_row(result: ValidationResult) -> dict[str, object]:
 
 def write_csv(path: Path, rows: Iterable[dict[str, object]]) -> int:
     count = 0
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    with tmp.open("w", encoding="utf-8", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=CSV_FIELDS, extrasaction="ignore")
-        writer.writeheader()
-        for row in rows:
-            writer.writerow(row)
-            count += 1
-    tmp.replace(path)
+    buf = io.StringIO(newline="")
+    writer = csv.DictWriter(buf, fieldnames=CSV_FIELDS, extrasaction="ignore")
+    writer.writeheader()
+    for row in rows:
+        writer.writerow(row)
+        count += 1
+    write_encrypted_file(path, buf.getvalue().encode("utf-8"))
     return count
 
 
 def iter_csv_rows(path: Path, status: str | None = None) -> Iterator[dict[str, str]]:
-    with path.open("r", encoding="utf-8", newline="") as fh:
-        for row in csv.DictReader(fh):
-            if status and status != "all" and row.get("status") != status:
-                continue
-            yield row
+    text = read_encrypted_file(path).decode("utf-8")
+    for row in csv.DictReader(io.StringIO(text, newline="")):
+        if status and status != "all" and row.get("status") != status:
+            continue
+        yield row
 
 
 def iter_filtered_csv_text(path: Path, status: str) -> Iterator[str]:
     """Stream a CSV containing only rows of one status (header included)."""
-    import io
-
     buf = io.StringIO()
     writer = csv.DictWriter(buf, fieldnames=CSV_FIELDS, extrasaction="ignore")
     writer.writeheader()
@@ -240,9 +239,9 @@ def write_xlsx(path: Path, csv_path: Path, *, title: str = "Vali-Mail results") 
     for status in STATUSES:
         data_sheet(STATUS_LABELS[status], status)
 
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    wb.save(tmp)
-    tmp.replace(path)
+    out = io.BytesIO()
+    wb.save(out)
+    write_encrypted_file(path, out.getvalue())
 
 
 def _col_letter(index: int) -> str:
@@ -256,12 +255,11 @@ def _col_letter(index: int) -> str:
 
 def write_zip(path: Path, csv_path: Path, *, stem: str) -> None:
     """ZIP with all_results.csv plus one CSV per status (ZeroBounce-style split)."""
-    import io
     import zipfile
 
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.write(csv_path, arcname=f"{stem}_all_results.csv")
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(f"{stem}_all_results.csv", read_encrypted_file(csv_path))
         for status in STATUSES:
             buf = io.StringIO()
             writer = csv.DictWriter(buf, fieldnames=CSV_FIELDS, extrasaction="ignore")
@@ -269,4 +267,4 @@ def write_zip(path: Path, csv_path: Path, *, stem: str) -> None:
             for row in iter_csv_rows(csv_path, status):
                 writer.writerow(row)
             zf.writestr(f"{stem}_{status}.csv", buf.getvalue())
-    tmp.replace(path)
+    write_encrypted_file(path, out.getvalue())

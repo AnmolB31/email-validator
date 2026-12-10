@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.config import RESULTS_DIR, UPLOAD_DIR, get_settings
@@ -50,6 +50,7 @@ from app.services.outbound_webhooks import (
     validate_callback_url,
 )
 from app.services.persistence import add_verifications
+from app.services.privacy import read_encrypted_file, write_encrypted_file
 from app.services.retention import delete_job_files
 from app.services.tenancy import assert_owner_or_admin
 
@@ -122,7 +123,7 @@ def _load_job_emails(job: BulkJob) -> list[str]:
     path = _upload_path(job)
     if not path.exists():
         raise FileNotFoundError(str(path))
-    return dedupe(parse_email_list(path.read_bytes(), job.filename))
+    return dedupe(parse_email_list(read_encrypted_file(path), job.filename))
 
 
 # ---------------------------------------------------------------------------
@@ -527,7 +528,7 @@ async def create_bulk_job(
     upload_path = _upload_path(job)
     try:
         upload_path.parent.mkdir(parents=True, exist_ok=True)
-        upload_path.write_bytes(content)
+        write_encrypted_file(upload_path, content)
     except OSError as exc:
         if bulk_cost > 0:
             credit(
@@ -667,6 +668,14 @@ def _result_path(job: BulkJob) -> Path:
     return path
 
 
+def _file_response(path: Path, media_type: str, filename: str) -> Response:
+    return Response(
+        read_encrypted_file(path),
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @router.get("/bulk/{job_id}/download")
 def download_bulk_results(
     job_id: str,
@@ -683,22 +692,20 @@ def download_bulk_results(
         xlsx_path = path.with_suffix(".xlsx")
         if not xlsx_path.exists():
             write_xlsx(xlsx_path, path, title=f"Vali-Mail results — {job.filename}")
-        return FileResponse(
-            path=xlsx_path,
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            filename=f"validated_{stem}.xlsx",
+        return _file_response(
+            xlsx_path,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            f"validated_{stem}.xlsx",
         )
 
     if format == "zip":
         zip_path = path.with_suffix(".zip")
         if not zip_path.exists():
             write_zip(zip_path, path, stem=stem)
-        return FileResponse(
-            path=zip_path, media_type="application/zip", filename=f"validated_{stem}.zip"
-        )
+        return _file_response(zip_path, "application/zip", f"validated_{stem}.zip")
 
     if status == "all":
-        return FileResponse(path=path, media_type="text/csv", filename=f"validated_{stem}.csv")
+        return _file_response(path, "text/csv", f"validated_{stem}.csv")
 
     return StreamingResponse(
         iter_filtered_csv_text(path, status),

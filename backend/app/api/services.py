@@ -84,7 +84,6 @@ def email_scoring(
             user,
             cost,
             reason="Refund: unknown scoring result",
-            ref_id=result.normalized_email or result.email,
         )
     return verify_response(result)
 

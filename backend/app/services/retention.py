@@ -1,4 +1,4 @@
-"""Automatic deletion of old uploads, result files and verification rows."""
+"""Automatic deletion of old uploads, result files, verification rows and deleted users' details."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.config import RESULTS_DIR, UPLOAD_DIR, get_settings
 from app.database import SessionLocal
-from app.models import BulkJob, DeliveryResult, Verification
+from app.models import BulkJob, DeletedUser, DeliveryResult, Verification
 from app.services.delivery_history import FRESH_DAYS
 
 logger = logging.getLogger("vali-mail.retention")
@@ -22,11 +22,10 @@ def delete_job_files(job: BulkJob, upload_dir=None, results_dir=None) -> None:
     upload_dir = upload_dir or UPLOAD_DIR
     results_dir = results_dir or RESULTS_DIR
     seg = f"user_{job.user_id}" if job.user_id is not None else "shared"
+    # Globs also catch a half-written .tmp file left by a crash
     for path in (
-        upload_dir / seg / f"{job.id}_{job.filename}",
-        results_dir / seg / f"{job.id}.csv",
-        results_dir / seg / f"{job.id}.xlsx",
-        results_dir / seg / f"{job.id}.zip",
+        *(upload_dir / seg).glob(f"{job.id}_*"),
+        *(results_dir / seg).glob(f"{job.id}.*"),
     ):
         try:
             path.unlink(missing_ok=True)
@@ -64,6 +63,13 @@ def purge_expired(now: datetime | None = None) -> dict[str, int]:
         stale = (now or datetime.now(timezone.utc)) - timedelta(days=max(FRESH_DAYS.values()))
         db.query(DeliveryResult).filter(DeliveryResult.occurred_at < stale).delete(
             synchronize_session=False
+        )
+        # Deleted customers: keep the totals for analytics, not who they were
+        db.query(DeletedUser).filter(
+            DeletedUser.deleted_at < cutoff, DeletedUser.email != ""
+        ).update(
+            {"email": "", "username": "", "full_name": "", "reason": None},
+            synchronize_session=False,
         )
         db.commit()
         if jobs or removed:

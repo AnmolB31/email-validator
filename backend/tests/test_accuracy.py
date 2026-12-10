@@ -28,7 +28,8 @@ def _typo_of(domain: str) -> str | None:
 
 @pytest.mark.parametrize(
     "domain",
-    ["ge.com", "ey.com", "gm.com", "bac.com", "aon.com", "mi.com", "cloud.com", "email.com", "yahoo.co.id", "gmail.com"],
+    ["ge.com", "ey.com", "gm.com", "bac.com", "aon.com", "mi.com", "cloud.com", "pcloud.com", "email.com", "yahoo.co.id", "comcast.com", "gmail.com",
+     "goal.com", "tmall.com", "kahoot.com", "mycloud.com", "mail.co", "comcast.net"],
 )
 def test_real_companies_are_not_typos(domain):
     assert _typo_of(domain) is None
@@ -37,7 +38,11 @@ def test_real_companies_are_not_typos(domain):
 @pytest.mark.parametrize(
     ("domain", "meant"),
     [("gmil.com", "gmail.com"), ("gmial.com", "gmail.com"), ("hotmil.com", "hotmail.com"),
-     ("outlok.com", "outlook.com"), ("yaho.com", "yahoo.com"), ("icoud.com", "icloud.com")],
+     ("outlok.com", "outlook.com"), ("yaho.com", "yahoo.com"), ("icoud.com", "icloud.com"), ("gmali.com", "gmail.com"),
+     ("homtail.com", "hotmail.com"), ("outlool.com", "outlook.com"), ("iclojd.com", "icloud.com"),
+     ("rediffmial.com", "rediffmail.com"), ("comacst.net", "comcast.net"),
+     ("gmailll.com", "gmail.com"), ("00hotmail.com", "hotmail.com"), ("gmai.cm", "gmail.com"),
+     ("outlook.co", "outlook.com")],
 )
 def test_real_typos_are_caught(domain, meant):
     assert _typo_of(domain) == meant

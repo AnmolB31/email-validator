@@ -4,7 +4,7 @@ from typing import Any
 
 from app.services.catchall_check import CatchAllResult, check_catch_all
 from app.services.disposable_check import disposable_mx_provider, is_disposable_domain
-from app.services.dns_check import DnsResult, check_dns_mx
+from app.services.dns_check import DnsResult, check_dns_mx, is_definite_dns
 from app.services.enrichment import build_enrichment
 from app.services.role_check import check_role_based, toxic_kind
 from app.services.scoring import compute_score
@@ -291,6 +291,8 @@ def validate_email_address(
 
     domain = syntax.domain or ""
     dns = dns_result or check_dns_mx(domain)
+    if dns_result is None and not is_definite_dns(dns):
+        dns = check_dns_mx(domain)  # one retry, as in bulk
     disposable = is_disposable_domain(domain) or disposable_mx_provider(dns.hosts) is not None
     role = check_role_based(syntax.local_part)
     toxic = toxic_kind(syntax.local_part)

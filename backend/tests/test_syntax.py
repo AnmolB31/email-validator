@@ -38,7 +38,33 @@ def test_gmail_username_rules(email):
 
 
 @pytest.mark.parametrize(
-    "email", ["john.doe@gmail.com", "John.Doe99@Gmail.com", "john+news_2026@gmail.com", "john_doe@company-vm.com"]
+    "email", ["john.doe@gmail.com", "John.Doe99@Gmail.com", "johnny+news_2026@gmail.com", "john_doe@company-vm.com"]
 )
 def test_gmail_rule_allows_real_gmail_and_other_domains(email):
+    assert check_syntax(email).passed
+
+
+@pytest.mark.parametrize("email", ["test@gmail.com", "a.b.c@googlemail.com", "a" * 31 + "@gmail.com"])
+def test_gmail_names_have_6_to_30_characters(email):
+    result = check_syntax(email)
+    assert not result.passed
+    assert "6 to 30" in result.reason
+
+
+@pytest.mark.parametrize(
+    "email", ["abcdef@gmail.com", "a.b.c.d.e@gmail.com", ".".join("a" * 30) + "@gmail.com", "a@company-vm.com"]
+)
+def test_gmail_length_rule_does_not_catch_real_names(email):
+    assert check_syntax(email).passed
+
+
+@pytest.mark.parametrize("email", ["o'brien@outlook.com", "josé@hotmail.com", "a&b@yahoo.com", "x!y@icloud.com"])
+def test_names_big_providers_never_issue(email):
+    assert not check_syntax(email).passed
+
+
+@pytest.mark.parametrize(
+    "email", ["a_b-c.d@yahoo.co.in", "Jane.Doe+news@outlook.com", "x@msn.com", "o'brien@company-vm.com"]
+)
+def test_provider_name_rule_allows_real_names(email):
     assert check_syntax(email).passed

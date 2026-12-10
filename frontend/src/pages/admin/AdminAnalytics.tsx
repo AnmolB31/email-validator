@@ -598,12 +598,14 @@ export function AdminAnalyticsPage() {
                   {data.recent_deletions.map((row) => (
                     <tr key={row.id} className="border-b border-[var(--line)] last:border-0">
                       <td className="py-2 pr-3 font-medium">
-                        {row.full_name}
-                        <span className="mt-0.5 block text-[10px] text-[var(--ink-mute)]">
-                          @{row.username || "—"}
-                        </span>
+                        {row.email ? row.full_name : "Details erased"}
+                        {row.email ? (
+                          <span className="mt-0.5 block text-[10px] text-[var(--ink-mute)]">
+                            @{row.username || "—"}
+                          </span>
+                        ) : null}
                       </td>
-                      <td className="py-2 pr-3 text-[var(--ink-soft)]">{row.email}</td>
+                      <td className="py-2 pr-3 text-[var(--ink-soft)]">{row.email || "—"}</td>
                       <td className="py-2 pr-3 text-[var(--ink-soft)]">
                         {new Date(row.deleted_at).toLocaleDateString()}
                       </td>

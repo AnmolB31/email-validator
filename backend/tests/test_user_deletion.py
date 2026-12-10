@@ -126,3 +126,35 @@ def test_admin_cannot_delete_self(client: TestClient):
     res = client.delete(f"/api/v1/admin/users/{me['id']}", headers=admin)
     assert res.status_code == 400
     assert "own" in res.json()["detail"].lower()
+
+
+def test_deleted_customers_become_anonymous_after_the_retention_period(client: TestClient):
+    from datetime import datetime, timedelta, timezone
+
+    from app.services.retention import purge_expired
+
+    admin = _admin(client)
+    for name in ("oldgone", "newgone"):
+        headers, user = _register(client, f"{name}@example.com", name)
+        client.post("/api/v1/verify", headers=headers, json={"email": "bad"})
+        assert client.delete(f"/api/v1/admin/users/{user['id']}?reason={name}", headers=admin).status_code == 200
+
+    db = database.SessionLocal()
+    try:
+        db.query(models.DeletedUser).filter(models.DeletedUser.username == "oldgone").update(
+            {"deleted_at": datetime.now(timezone.utc) - timedelta(days=31)}
+        )
+        db.commit()
+    finally:
+        db.close()
+    before = client.get("/api/v1/admin/analytics", headers=admin).json()
+    purge_expired()
+
+    res = client.get("/api/v1/admin/deleted-users", headers=admin)
+    assert "oldgone" not in res.text and "newgone@example.com" in res.text
+    old = next(row for row in res.json()["items"] if not row["email"])
+    assert old["full_name"] == "" and old["reason"] is None and old["verification_count"] == 1
+
+    after = client.get("/api/v1/admin/analytics", headers=admin).json()
+    for key in ("deleted_users_total", "users_ever", "verifications_total"):
+        assert after[key] == before[key], key

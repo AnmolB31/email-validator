@@ -185,7 +185,7 @@ def test_bulk_xlsx_upload(client):
     ws = wb.active
     ws.append(["E-mail", "Name"])
     ws.append(["one@acme-corp.com", "One"])
-    ws.append(["two@gmail.com", "Two"])
+    ws.append(["two.person@gmail.com", "Two"])
     buf = io.BytesIO()
     wb.save(buf)
     res = client.post(
@@ -477,3 +477,50 @@ def test_retention_purges_old_jobs(client):
     assert out["jobs"] >= 1
     assert client.get(f"/api/v1/bulk/{job_id}", headers=headers).status_code == 404
     assert not list(bulk.RESULTS_DIR.rglob(f"{job_id}*"))
+
+
+def test_files_are_encrypted_on_disk_but_download_readable(client):
+    import zipfile
+
+    from openpyxl import load_workbook
+
+    headers = _user(client, "encfiles@example.com")
+    res = client.post("/api/v1/bulk", headers=headers, files={"file": ("a.csv", CSV.encode(), "text/csv")})
+    job_id = res.json()["job_id"]
+    _wait(client, headers, job_id)
+    url = f"/api/v1/bulk/{job_id}"
+
+    csv_res = client.get(f"{url}/download", headers=headers)
+    assert "rahul@acme-corp.com" in csv_res.text
+    assert csv_res.headers["content-disposition"] == 'attachment; filename="validated_a.csv"'
+    assert "rahul@acme-corp.com" in client.get(f"{url}/download?status=valid", headers=headers).text
+    assert client.get(f"{url}/preview", headers=headers).json()["total"] == 6
+    xlsx = client.get(f"{url}/download?format=xlsx", headers=headers).content
+    sheet = load_workbook(io.BytesIO(xlsx))["All results"]
+    assert "rahul@acme-corp.com" in [row[0] for row in sheet.values]
+    archive = zipfile.ZipFile(io.BytesIO(client.get(f"{url}/download?format=zip", headers=headers).content))
+    assert archive.read("a_all_results.csv") == csv_res.content
+
+    files = [p for p in (*bulk.UPLOAD_DIR.rglob("*"), *bulk.RESULTS_DIR.rglob("*")) if p.is_file()]
+    assert {p.suffix for p in files} == {".csv", ".xlsx", ".zip"} and len(files) == 4
+    for path in files:
+        assert path.read_bytes().startswith(b"enc:v1:"), path
+
+
+def test_files_saved_before_encryption_still_open(client):
+    headers = _user(client, "oldfiles@example.com")
+    res = client.post("/api/v1/bulk", headers=headers, files={"file": ("a.csv", CSV.encode(), "text/csv")})
+    job_id = res.json()["job_id"]
+    _wait(client, headers, job_id)
+    url = f"/api/v1/bulk/{job_id}/download"
+    content = client.get(url, headers=headers).content
+    next(bulk.RESULTS_DIR.rglob(f"{job_id}.csv")).write_bytes(content)
+    assert client.get(url, headers=headers).content == content
+
+    upload = next(bulk.UPLOAD_DIR.rglob(f"{job_id}_*"))
+    upload.write_bytes(CSV.encode())
+    db = database.SessionLocal()
+    try:
+        assert len(bulk._load_job_emails(db.get(models.BulkJob, job_id))) == 6
+    finally:
+        db.close()

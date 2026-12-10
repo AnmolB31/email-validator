@@ -44,16 +44,55 @@ COMMON_DOMAIN_TYPOS: dict[str, str] = {
     "icliud.com": "icloud.com",
     "iclod.com": "icloud.com",
     "icloud.co": "icloud.com",
+    # Seen on real sign-up forms, and too far from the provider to spot by rule
+    "aagmail.com": "gmail.com",
+    "ccgmail.com": "gmail.com",
+    "gaamil.com": "gmail.com",
+    "gailm.com": "gmail.com",
+    "gamial.com": "gmail.com",
+    "ggmal.com": "gmail.com",
+    "gmail.cn": "gmail.com",
+    "gmeial.com": "gmail.com",
+    "gmiel.com": "gmail.com",
+    "gmila.com": "gmail.com",
+    "gmili.com": "gmail.com",
+    "mygmail.com": "gmail.com",
+    "hhotmal.com": "hotmail.com",
+    "hoatmil.com": "hotmail.com",
+    "homtial.com": "hotmail.com",
+    "hotmaai.com": "hotmail.com",
+    "hotmauk.com": "hotmail.com",
+    "hotnaik.com": "hotmail.com",
+    "hotrnail.com": "hotmail.com",
+    "htmial.com": "hotmail.com",
+    "htoamil.com": "hotmail.com",
+    "aoulook.com": "outlook.com",
+    "outlk.com": "outlook.com",
+    "uahho.com": "yahoo.com",
+    "uaho.com": "yahoo.com",
+    "iclode.com": "icloud.com",
+    "ccomast.net": "comcast.net",
+    "comasst.net": "comcast.net",
+    "comcacast.net": "comcast.net",
+    "comcsdt.net": "comcast.net",
+    "earlink.net": "earthlink.net",
+    "rthlink.net": "earthlink.net",
 }
 
 # A domain that really receives mail counts as a typo only next to one of these. Near
 # shorter names there are too many real companies (ge.com / me.com, ey.com / hey.com).
-TYPO_TARGETS = ("gmail.com", "hotmail.com", "outlook.com", "yahoo.com")
+TYPO_TARGETS = (
+    "gmail.com", "hotmail.com", "outlook.com", "yahoo.com", "icloud.com", "ymail.com",
+    "googlemail.com", "protonmail.com", "rediffmail.com", "rocketmail.com", "fastmail.com",
+    "comcast.net", "verizon.net", "sbcglobal.net", "bellsouth.net", "earthlink.net",
+)
 # One letter away from a target, but real mail domains
 REAL_LOOKALIKES = frozenset(
     {
         "cmail.com", "email.com", "fmail.com", "grail.com", "hostmail.com", "jmail.com",
         "mail.com", "pmail.com", "qmail.com", "ymail.com",
+        "cloud.com", "hicloud.com", "jcloud.com", "lcloud.com", "ncloud.com", "pcloud.com",
+        "qcloud.com", "ycloud.com",
     }
 )
 
@@ -103,46 +142,63 @@ def is_free_email_domain(domain: str | None) -> bool:
     return domain.strip().lower().rstrip(".") in _load_free_domains()
 
 
-def suggest_did_you_mean(local_part: str | None, domain: str | None) -> str | None:
+def suggest_did_you_mean(
+    local_part: str | None, domain: str | None, receives_mail: bool = False
+) -> str | None:
     if not domain or not local_part:
         return None
-    suggested = suggest_domain(domain)
+    suggested = suggest_domain(domain, receives_mail)
     return f"{local_part}@{suggested}" if suggested else None
 
 
 @lru_cache(maxsize=65536)
-def suggest_domain(domain: str) -> str | None:
+def suggest_domain(domain: str, receives_mail: bool = False) -> str | None:
     """Typo suggestion for a domain. Cached per domain: bulk lists repeat
-    domains thousands of times and edit distance is pure-Python CPU work."""
+    domains thousands of times and edit distance is pure-Python CPU work.
+
+    ``receives_mail``: the domain works, so it may be a real company. Only a
+    near-certain typo of a big provider counts then."""
     domain = domain.lower().rstrip(".")
     if domain in COMMON_DOMAIN_TYPOS:
         return COMMON_DOMAIN_TYPOS[domain]
-    if domain in _load_free_domains():
+    if domain in _load_free_domains() or domain in TYPO_TARGETS:
         return None
     from app.services.disposable_check import is_disposable_domain
 
     if is_disposable_domain(domain):
         return None  # e.g. yopmail.com is not a typo of ymail.com
 
+    if receives_mail:
+        as_com = re.sub(r"\.(co|cm)$", ".com", domain)
+        if as_com in REAL_LOOKALIKES:
+            return None
+        for target in TYPO_TARGETS:
+            if _squeezed(as_com) == _squeezed(target) or (
+                abs(len(as_com) - len(target)) <= 1 and _edit_distance(as_com, target) <= 1
+            ):
+                return target
+        return None
+
     best: tuple[int, str] | None = None
     # The most-mistyped providers first, so a tie always gives the same suggestion
     for candidate in TYPO_TARGETS + tuple(sorted(_load_free_domains())):
         if abs(len(candidate) - len(domain)) > 2:
             continue
-        dist = _levenshtein(domain, candidate)
+        dist = _edit_distance(domain, candidate)
         if 0 < dist <= 2:
             if best is None or dist < best[0]:
                 best = (dist, candidate)
     return best[1] if best else None
 
 
-def _levenshtein(a: str, b: str) -> int:
-    if a == b:
-        return 0
-    if not a:
-        return len(b)
-    if not b:
-        return len(a)
+def _squeezed(domain: str) -> str:
+    """Without digits and repeated letters: 00hotmaill.com -> hotmail.com"""
+    return re.sub(r"(.)\1+", r"\1", re.sub(r"\d", "", domain))
+
+
+def _edit_distance(a: str, b: str) -> int:
+    """Keystrokes between two words; two swapped letters (gmali / gmail) count as one."""
+    before: list[int] = []
     prev = list(range(len(b) + 1))
     for i, ca in enumerate(a, 1):
         curr = [i]
@@ -150,8 +206,11 @@ def _levenshtein(a: str, b: str) -> int:
             ins = curr[j - 1] + 1
             delete = prev[j] + 1
             sub = prev[j - 1] + (ca != cb)
-            curr.append(min(ins, delete, sub))
-        prev = curr
+            best = min(ins, delete, sub)
+            if i > 1 and j > 1 and ca == b[j - 2] and a[i - 2] == cb:
+                best = min(best, before[j - 2] + 1)
+            curr.append(best)
+        before, prev = prev, curr
     return prev[-1]
 
 
@@ -330,18 +389,8 @@ def build_enrichment(
     include_domain_age: bool = True,
 ) -> dict[str, Any]:
     free_email = is_free_email_domain(domain)
-    did_you_mean = suggest_did_you_mean(local_part, domain) if syntax_ok else None
-    # Don't suggest typo if domain already resolved fine and not in typo map
-    if did_you_mean and domain_ok and mx_ok and domain not in COMMON_DOMAIN_TYPOS:
-        # A domain that really receives mail is only a typo if it is one keystroke
-        # away from a big provider (gmil.com) and not a known mail domain itself.
-        suggested_domain = did_you_mean.rsplit("@", 1)[-1]
-        if (
-            suggested_domain not in TYPO_TARGETS
-            or domain in REAL_LOOKALIKES
-            or _levenshtein(domain or "", suggested_domain) > 1
-        ):
-            did_you_mean = None
+    receives_mail = (domain_ok and mx_ok) or dns_ambiguous  # or at least it might
+    did_you_mean = suggest_did_you_mean(local_part, domain, receives_mail) if syntax_ok else None
 
     firstname, lastname = parse_name_from_local(local_part)
     mx_record = mx_hosts[0]["host"] if mx_hosts else None

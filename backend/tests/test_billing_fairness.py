@@ -160,3 +160,26 @@ def test_engagement_webhook_rejects_wrong_secret(client: TestClient):
     )
     assert ok.status_code == 200
     assert ok.json()["saved"] == 1
+
+
+@pytest.mark.parametrize(
+    "path,module", [("/api/v1/verify", verify_api), ("/api/v1/services/scoring", services_api)]
+)
+def test_unknown_refund_keeps_the_email_out_of_credit_history(client, monkeypatch, path, module):
+    h = _register(client, "unk" + path.rsplit("/", 1)[-1])
+    before = _balance(client, h)
+    real = module.validate_email_address
+
+    def unknown(email):
+        result = real(email)
+        result.status = "unknown"
+        return result
+
+    monkeypatch.setattr(module, "validate_email_address", unknown)
+    email = "a" * 60 + "@secret-client.example"
+    assert client.post(path, headers=h, json={"email": email}).json()["status"] == "unknown"
+    assert _balance(client, h) == before
+
+    ledger = client.get("/api/v1/credits/ledger", headers=h)
+    assert ledger.json()["items"][0]["service_key"] == "refund_unknown"
+    assert "secret-client" not in ledger.text

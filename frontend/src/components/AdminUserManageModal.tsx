@@ -743,8 +743,8 @@ export function AdminUserManageModal({ user, onClose, onUpdated, onDeleted }: Pr
                   <p className="mt-2 text-sm leading-relaxed text-[var(--ink-soft)]">
                     Permanently removes <strong>{user.full_name || "this user"}</strong> (
                     <span className="break-all">{user.email}</span>) from live data — sessions,
-                    wallet, ledger, verifications, and bulk jobs. An archive record is kept for
-                    audit and analytics.
+                    wallet, ledger, verifications, and bulk jobs. Their name and email are erased
+                    after the retention period (30 days by default). Usage totals stay for analytics.
                   </p>
 
                   <div className="mt-4 card px-4 py-3 text-sm">

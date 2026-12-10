@@ -109,7 +109,7 @@ backend/
 │   │   ├── account_validation.py # username/email/password rules
 │   │   └── users_public.py     # ORM user → UserPublic
 │   └── data/
-│       ├── disposable_domains.txt  # ~10.5k domains
+│       ├── disposable_domains.txt  # ~17k domains and mail servers
 │       ├── free_email_domains.txt
 │       └── role_prefixes.txt
 ├── alembic/               # migrations (0001 initial, 0002 user plans, 0003 complete schema)
@@ -117,7 +117,7 @@ backend/
 │   ├── start.sh                    # container entrypoint (alembic upgrade + uvicorn)
 │   ├── migrate.sh / migrate.ps1
 │   ├── setup_local_postgres.ps1
-│   ├── update_disposable_domains.py # refresh the disposable list from the community repo
+│   ├── update_disposable_domains.py # refresh the disposable list from three public lists
 │   └── sql/init.sql                 # Postgres init used by docker-compose
 ├── tests/                 # pytest suite (+ tests/load/benchmark_50k.py)
 ├── uploads/  results/     # bulk files (moved under STORAGE_DIR in production)
@@ -348,7 +348,7 @@ All user-owned tables use `ON DELETE CASCADE` on `user_id`.
 | `api_keys` | Server-to-server keys | `prefix` (display only), `key_hash` SHA-256 unique, `last_used_at`, `revoked_at`. Max 10 active per user |
 | `address_rules` | Per-user allow/block | `kind ∈ {allow,block}`, `value` = an email or a domain, unique `(user_id, value)`. Max 5 000 per user |
 | `engagement_events` | ESP opens/clicks/etc. | `email_blind_index`, optional `email_ciphertext`, `event_type ∈ {open,click,reply,bounce,delivered,unsubscribe}`, `meta_json` |
-| `deleted_users` | Archive of hard-deleted accounts | Identity snapshot, who deleted it and why, lifetime counts, credit totals, `metrics_json` (status distribution, activity by day…) so admin analytics survive deletion |
+| `deleted_users` | Archive of hard-deleted accounts | Identity snapshot, who deleted it and why, lifetime counts, credit totals, `metrics_json` (status distribution, activity by day…) so admin analytics survive deletion. Email, names and reason are blanked after `DATA_RETENTION_DAYS` |
 
 ---
 
@@ -528,7 +528,7 @@ raw email
 5. Catch-all: RCPT TO a random unlikely local part on the same domain      [cache 5 min]
   │
   ▼
-6. Enrichment: free-mail flag, did-you-mean (typo map + Levenshtein), first/last name
+6. Enrichment: free-mail flag, did-you-mean (typo map + edit distance), first/last name
   │            from local part, SMTP provider from MX, domain age via RDAP, sub_status
   ▼
 7. Scoring → score, status, risk, confidence, send_recommendation, reasons
@@ -683,13 +683,13 @@ Every DNS check separates **missing** (NXDOMAIN / no record) from **unknown** (t
 
 ## 15. Privacy, security, retention
 
-- **Encryption at rest:** `original_email`, `normalized_email` and `details` in `verifications` are stored as `enc:v1:<Fernet token>`. The key is SHA-256(`DATA_ENCRYPTION_KEY`). Rows without the prefix are treated as legacy plaintext.
+- **Encryption at rest:** `original_email`, `normalized_email` and `details` in `verifications` are stored as `enc:v1:<Fernet token>`. The key is SHA-256(`DATA_ENCRYPTION_KEY`). Uploaded lists and result files use the same key and prefix (`privacy.write_encrypted_file`), so they only open through the API. Rows and files without the prefix are treated as legacy plaintext.
 - **Blind index:** HMAC-SHA256 of the lowercased email allows exact lookups (history search, engagement events) without storing plaintext.
 - **Tenant isolation:** `tenancy.apply_owner_scope` filters every history/stats/bulk query by `user_id`. That applies to admins too, unless `PRIVACY_ADMIN_CAN_VIEW_ALL=true`.
 - **Passwords:** bcrypt. **API keys:** only the SHA-256 is stored, and the plaintext is shown once.
 - **File safety:** upload names are sanitized. Download paths are resolved and checked to stay inside `RESULTS_DIR` (no path traversal).
 - **SSRF guard for callbacks:** only `https` is allowed (`http` too outside production), with no credentials in the URL. The host must resolve to public IPs only, and this is checked again at send time. Redirects are not followed.
-- **Retention:** a daemon thread runs `purge_expired()` hourly. It deletes finished bulk jobs (files and rows) and verifications older than `DATA_RETENTION_DAYS`.
+- **Retention:** a daemon thread runs `purge_expired()` hourly. It deletes finished bulk jobs (files and rows) and verifications older than `DATA_RETENTION_DAYS`, and blanks who deleted customers were.
 - **User deletion:** `user_deletion.archive_and_delete_user` writes a `deleted_users` snapshot with aggregated metrics, removes the user's files and hard-deletes the user (DB cascades).
 
 ---

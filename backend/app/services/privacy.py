@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import json
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -78,6 +79,21 @@ def decrypt_json(value: str | dict | list | None) -> Any:
         return json.loads(raw)
     except json.JSONDecodeError:
         return None
+
+
+def write_encrypted_file(path: Path, data: bytes) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(ENC_PREFIX.encode() + _fernet().encrypt(data))
+    tmp.replace(path)
+
+
+def read_encrypted_file(path: Path) -> bytes:
+    data = path.read_bytes()
+    prefix = ENC_PREFIX.encode()
+    if not data.startswith(prefix):
+        # Saved before files were encrypted — return as-is
+        return data
+    return _fernet().decrypt(data[len(prefix) :])
 
 
 def blind_index(value: str | None) -> str | None:

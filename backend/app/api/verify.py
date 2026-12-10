@@ -49,7 +49,6 @@ def verify_email(
             user,
             cost,
             reason="Refund: unknown verify result",
-            ref_id=result.normalized_email or result.email,
         )
 
     return verify_response(result)

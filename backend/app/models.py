@@ -375,7 +375,7 @@ class Verification(Base):
 
 
 class DeletedUser(Base):
-    """Immutable archive of a fully removed account — keeps analytics/history."""
+    """Archive of a fully removed account for analytics; anonymous after DATA_RETENTION_DAYS."""
 
     __tablename__ = "deleted_users"
     __table_args__ = (
