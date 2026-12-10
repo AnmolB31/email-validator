@@ -32,6 +32,23 @@ else
   echo "    Check the VPS firewall in hPanel or ask Hostinger support, then set it to true."
 fi
 
+# Hostinger limits a VPS to 5 emails a minute. A mailbox check sends no email, but if the
+# limit counts connections, bulk lists would come back mostly Unknown: find out now.
+if [ "$SMTP_ON" = true ]; then
+  echo "==> Checking that port 25 is not rate-limited (12 quick connections)"
+  ANSWERED=0
+  for _ in $(seq 1 12); do
+    if timeout 8 bash -c 'exec 3<>/dev/tcp/gmail-smtp-in.l.google.com/25 && head -n1 <&3 | grep -q ^220' 2>/dev/null; then
+      ANSWERED=$((ANSWERED + 1))
+    fi
+  done
+  echo "    ${ANSWERED} of 12 answered"
+  if [ "$ANSWERED" -lt 11 ]; then
+    echo "    WARNING: port 25 looks rate-limited here. Bulk lists will return many Unknown results."
+    echo "    Run the mailbox checks from a VPS without a mail limit before taking customers."
+  fi
+fi
+
 if [ ! -f .env ]; then
   echo "==> Writing .env with random secrets"
   rnd() { openssl rand -hex 32; }

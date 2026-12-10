@@ -45,6 +45,25 @@ export const addRule = (value: string, kind: "allow" | "block") =>
 export const deleteRule = (id: number) =>
   apiRequest<void>(`/api/v1/account/rules/${id}`, { method: "DELETE" });
 
+// --- Delivery results (bounces and deliveries from the customer's own mail) --
+
+export interface DeliveryCounts {
+  delivered: number;
+  hard_bounce: number;
+}
+
+export const getDeliveryResults = () =>
+  apiRequest<DeliveryCounts>("/api/v1/account/delivery-results");
+
+export const addDeliveryResults = (emails: string[], result: "delivered" | "hard_bounce") =>
+  apiRequest<DeliveryCounts & { saved: number; ignored: number }>("/api/v1/account/delivery-results", {
+    method: "POST",
+    body: JSON.stringify({ results: emails.map((email) => ({ email, result })) }),
+  });
+
+export const clearDeliveryResults = () =>
+  apiRequest<void>("/api/v1/account/delivery-results", { method: "DELETE" });
+
 // --- Account settings (profile, email, password, security history) ----------
 
 

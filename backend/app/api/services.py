@@ -8,6 +8,7 @@ from app.deps import require_service
 from app.models import User
 from app.schemas import VerifyResponse
 from app.services.activity import resolve_activity
+from app.services import delivery_history
 from app.services.address_rules import apply_rules, load_rules
 from app.services.credits import charged, cost_for, refund_unknown
 from app.services.deliverability import (
@@ -71,7 +72,10 @@ def email_scoring(
 
     cost = cost_for("scoring")
     with charged(db, user, cost, service_key="scoring", reason="Email scoring"):
-        result = apply_rules(validate_email_address(email), load_rules(db, user.id))
+        result = delivery_history.apply(
+            validate_email_address(email), delivery_history.load(db, user.id, [email])
+        )
+        result = apply_rules(result, load_rules(db, user.id))
         save_verification(db, result, user_id=user.id)
 
     if result.status == "unknown":

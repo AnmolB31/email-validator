@@ -5,6 +5,7 @@ Behaviour per recipient domain (``domains`` mapping):
   {"catch_all": True}                  -> 250 for every recipient
   {"greylist": True}                   -> 450 for every recipient
   {"exists_ratio": 0.7}                -> deterministic ~70% of local parts exist
+  {"reject": "550 ..."}                -> that reply instead of 550 5.1.1
 Unknown domains -> 550 5.1.1.
 
 ``smtputf8=True`` advertises SMTPUTF8, so non-ASCII mailbox names (josé@...) can be sent.
@@ -49,6 +50,7 @@ class _Handler(socketserver.StreamRequestHandler):
             self.wfile.flush()
 
         send("220 fake.smtp ESMTP ready")
+        asked = 0
         while True:
             raw = self.rfile.readline(4096)
             if not raw:
@@ -60,6 +62,9 @@ class _Handler(socketserver.StreamRequestHandler):
             elif cmd == "MAIL":
                 send("250 2.1.0 OK")
             elif cmd == "RCPT":
+                asked += 1
+                if srv.rcpts_per_connection and asked > srv.rcpts_per_connection:
+                    return
                 with srv.lock:
                     srv.rcpts += 1
                 addr = line.split(":", 1)[-1].strip().strip("<>").lower()
@@ -77,7 +82,7 @@ class _Handler(socketserver.StreamRequestHandler):
                 ):
                     send("250 2.1.5 OK")
                 else:
-                    send("550 5.1.1 user unknown")
+                    send(conf.get("reject", "550 5.1.1 user unknown"))
             elif cmd == "RSET":
                 send("250 OK")
             elif cmd == "NOOP":
@@ -106,11 +111,13 @@ class FakeSmtpServer:
         blackhole: bool = False,
         blackhole_hold: float = 30.0,
         smtputf8: bool = False,
+        rcpts_per_connection: int = 0,
     ) -> None:
         self.domains = domains or {}
         self.latency = latency
         self.blackhole = blackhole
         self.blackhole_hold = blackhole_hold
+        self.rcpts_per_connection = rcpts_per_connection  # hang up after this many (0 = never)
         self.smtputf8 = smtputf8  # advertise SMTPUTF8 (RFC 6531) in the EHLO reply
         self.connections = 0
         self.rcpts = 0

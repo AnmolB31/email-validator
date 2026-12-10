@@ -30,6 +30,7 @@ from app.schemas import (
     BulkJobStatusResponse,
     BulkPreviewResponse,
 )
+from app.services import delivery_history
 from app.services.address_rules import load_rules
 from app.services.bulk_engine import BulkEngine
 from app.services.bulk_input import ACCEPTED_EXTENSIONS, dedupe, parse_email_list
@@ -171,6 +172,7 @@ def _process_bulk_job(job_id: str, emails: list[str] | None = None) -> None:
             should_stop=cancel_flag.is_set,
             started_at=started,
             rules=load_rules(db, job.user_id),
+            history=delivery_history.load(db, job.user_id, emails),
         )
         with _runtime_lock:
             _runtime[job_id] = {"started": started, "engine": engine}

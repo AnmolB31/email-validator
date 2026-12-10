@@ -95,6 +95,9 @@ curl -OJ "${base}/api/v1/bulk/{job_id}/download?format=xlsx" -H "X-API-Key: $KEY
             <code className="rounded bg-surface-soft px-1.5 py-0.5">GET/POST/DELETE /api/v1/account/rules</code> — allow / block list
           </li>
           <li>
+            <code className="rounded bg-surface-soft px-1.5 py-0.5">GET/POST/DELETE /api/v1/account/delivery-results</code> — bounces and deliveries from your campaigns
+          </li>
+          <li>
             <code className="rounded bg-surface-soft px-1.5 py-0.5">GET /api/v1/history</code> — paginated history
           </li>
           <li>

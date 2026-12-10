@@ -12,6 +12,7 @@ from app.schemas import (
     VerifyResponse,
 )
 from app.services.credits import charged, cost_for, refund_unknown
+from app.services import delivery_history
 from app.services.address_rules import apply_rules, load_rules
 from app.services.bulk_engine import BulkEngine
 from app.services.bulk_input import dedupe
@@ -35,7 +36,10 @@ def verify_email(
 
     cost = cost_for("verify")
     with charged(db, user, cost, service_key="verify", reason="Single email verify"):
-        result = apply_rules(validate_email_address(email), load_rules(db, user.id))
+        result = delivery_history.apply(
+            validate_email_address(email), delivery_history.load(db, user.id, [email])
+        )
+        result = apply_rules(result, load_rules(db, user.id))
         save_verification(db, result, user_id=user.id)
 
     # Fair billing: inconclusive results are free
@@ -79,6 +83,7 @@ def verify_batch(
         engine = BulkEngine(
             settings=settings.model_copy(update={"bulk_smtp_time_budget_seconds": 25}),
             rules=load_rules(db, user.id),
+            history=delivery_history.load(db, user.id, emails),
         )
         results = [None] * len(emails)
         for batch in engine.run(emails):

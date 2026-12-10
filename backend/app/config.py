@@ -103,11 +103,19 @@ class Settings(BaseSettings):
     # Comma-separated list of those you DO want probed — only do this from a
     # server with a clean IP and a PTR record (e.g. "gmail.com,googlemail.com").
     smtp_probe_major_providers: str = ""
+    # Mailboxes YOU own at Outlook.com / Hotmail / GMX (comma-separated). Their mail
+    # servers answer "mailbox unavailable" both for a missing mailbox and when refusing
+    # us; seeing them accept yours in the same session tells the two apart.
+    smtp_control_mailboxes: str = ""
     # Max parallel SMTP sessions to one mail provider (google.com, outlook.com…),
     # across all domains hosted there. Protects your IP from being blocked.
     bulk_smtp_max_sessions_per_mx_provider: int = 10
-    # Retry addresses that got a temporary 4xx (greylisting) once, after this delay,
-    # if the time budget allows.
+    # Delivery results customers send us (delivered / hard bounce) change that customer's
+    # own checks. From 2 up: results this many accounts agree on help every customer.
+    # 0 = never shared; turn on only once your terms and privacy policy allow it.
+    delivery_shared_min_accounts: int = 0
+    # Retry addresses that got a temporary 4xx (greylisting) after this delay and again
+    # 3.5 minutes later (many servers insist on 5 minutes), if the time budget allows.
     bulk_greylist_retry_delay_seconds: int = 120
     # Synchronous batch API limit (POST /api/v1/verify/batch)
     batch_max_emails: int = 200
@@ -255,6 +263,9 @@ class Settings(BaseSettings):
     @property
     def mail_enabled(self) -> bool:
         return bool(self.mail_smtp_host.strip() or self.brevo_api_key.strip())
+
+    def control_mailboxes(self) -> list[str]:
+        return [m.strip().lower() for m in self.smtp_control_mailboxes.split(",") if "@" in m]
 
     def probe_major_providers(self) -> frozenset[str]:
         return frozenset(

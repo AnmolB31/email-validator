@@ -35,7 +35,27 @@ COMMON_DOMAIN_TYPOS: dict[str, str] = {
     "yaho.com": "yahoo.com",
     "yahooo.com": "yahoo.com",
     "yhoo.com": "yahoo.com",
+    "yhaoo.com": "yahoo.com",
+    "yaoho.com": "yahoo.com",
+    "hotamil.com": "hotmail.com",
+    "oultook.com": "outlook.com",
+    "otulook.com": "outlook.com",
+    "icoud.com": "icloud.com",
+    "icliud.com": "icloud.com",
+    "iclod.com": "icloud.com",
+    "icloud.co": "icloud.com",
 }
+
+# A domain that really receives mail counts as a typo only next to one of these. Near
+# shorter names there are too many real companies (ge.com / me.com, ey.com / hey.com).
+TYPO_TARGETS = ("gmail.com", "hotmail.com", "outlook.com", "yahoo.com")
+# One letter away from a target, but real mail domains
+REAL_LOOKALIKES = frozenset(
+    {
+        "cmail.com", "email.com", "fmail.com", "grail.com", "hostmail.com", "jmail.com",
+        "mail.com", "pmail.com", "qmail.com", "ymail.com",
+    }
+)
 
 PROVIDER_HINTS: list[tuple[str, str]] = [
     ("google", "google"),
@@ -105,7 +125,8 @@ def suggest_domain(domain: str) -> str | None:
         return None  # e.g. yopmail.com is not a typo of ymail.com
 
     best: tuple[int, str] | None = None
-    for candidate in _load_free_domains():
+    # The most-mistyped providers first, so a tie always gives the same suggestion
+    for candidate in TYPO_TARGETS + tuple(sorted(_load_free_domains())):
         if abs(len(candidate) - len(domain)) > 2:
             continue
         dist = _levenshtein(domain, candidate)
@@ -312,13 +333,14 @@ def build_enrichment(
     did_you_mean = suggest_did_you_mean(local_part, domain) if syntax_ok else None
     # Don't suggest typo if domain already resolved fine and not in typo map
     if did_you_mean and domain_ok and mx_ok and domain not in COMMON_DOMAIN_TYPOS:
-        # Only keep suggestion when domain looks mistyped vs free providers
+        # A domain that really receives mail is only a typo if it is one keystroke
+        # away from a big provider (gmil.com) and not a known mail domain itself.
         suggested_domain = did_you_mean.rsplit("@", 1)[-1]
-        # A domain that really receives mail is only a typo if it is one
-        # keystroke away from a big provider (gmial.com), not two.
-        if _levenshtein(domain or "", suggested_domain) > 1:
-            did_you_mean = None
-        elif domain in _load_free_domains():
+        if (
+            suggested_domain not in TYPO_TARGETS
+            or domain in REAL_LOOKALIKES
+            or _levenshtein(domain or "", suggested_domain) > 1
+        ):
             did_you_mean = None
 
     firstname, lastname = parse_name_from_local(local_part)

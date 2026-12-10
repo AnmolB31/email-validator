@@ -8,7 +8,8 @@ from datetime import datetime, timedelta, timezone
 
 from app.config import RESULTS_DIR, UPLOAD_DIR, get_settings
 from app.database import SessionLocal
-from app.models import BulkJob, Verification
+from app.models import BulkJob, DeliveryResult, Verification
+from app.services.delivery_history import FRESH_DAYS
 
 logger = logging.getLogger("vali-mail.retention")
 
@@ -58,6 +59,11 @@ def purge_expired(now: datetime | None = None) -> dict[str, int]:
             db.query(Verification)
             .filter(Verification.created_at < cutoff)
             .delete(synchronize_session=False)
+        )
+        # Too old to say anything about the mailbox
+        stale = (now or datetime.now(timezone.utc)) - timedelta(days=max(FRESH_DAYS.values()))
+        db.query(DeliveryResult).filter(DeliveryResult.occurred_at < stale).delete(
+            synchronize_session=False
         )
         db.commit()
         if jobs or removed:

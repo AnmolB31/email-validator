@@ -433,6 +433,25 @@ class ApiKey(Base):
     user: Mapped[User] = relationship("User", back_populates="api_keys")
 
 
+class DeliveryResult(Base):
+    """The last known result of real mail a customer sent to an address (blind index only)."""
+
+    __tablename__ = "delivery_results"
+    __table_args__ = (
+        UniqueConstraint("user_id", "email_blind_index", name="uq_delivery_results_user_email"),
+        CheckConstraint("outcome IN ('delivered', 'hard_bounce')", name="ck_delivery_results_outcome"),
+        Index("ix_delivery_results_blind_index", "email_blind_index"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    email_blind_index: Mapped[str] = mapped_column(String(64), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class AddressRule(Base):
     """Per-user allow / block list (an email address or a whole domain)."""
 

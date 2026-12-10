@@ -140,7 +140,7 @@ Definite answers are cached for 60 seconds. Inconclusive ones are never cached, 
 
 ### 3.3 Disposable: is it a throwaway inbox?
 
-**Code:** `services/disposable_check.py`, data in `app/data/disposable_domains.txt` (about 10,500 domains).
+**Code:** `services/disposable_check.py`, data in `app/data/disposable_domains.txt` (about 14,000 domains, from two public lists; refresh weekly with `scripts/update_disposable_domains.py`).
 
 Two ways to be flagged:
 
@@ -151,19 +151,19 @@ Disposable addresses are **not probed** over SMTP. The probe is unnecessary, and
 
 ### 3.4 Role and do-not-mail addresses
 
-**Code:** `services/role_check.py`, data in `app/data/role_prefixes.txt` (50 entries such as `admin`, `info`, `support`, `sales`, `billing`, `hr`, `noreply`…).
+**Code:** `services/role_check.py`, data in `app/data/role_prefixes.txt` (about 360 entries such as `admin`, `info`, `support`, `finance`, `legal`, `hr`, `noreply`…).
 
 - **Role address:** the part before the `@` (ignoring any `+tag`) matches the list. Dots, dashes and underscores are ignored, so `customer.service` matches `customerservice`. These inboxes are usually shared by a team and often complain or unsubscribe.
 - **Do not mail:** `noreply`, `no-reply`, `donotreply`, `mailer-daemon`, `bounce(s)`, `unsubscribe`.
 - **Possible spam trap:** `abuse`, `spam`, `spamtrap`, `honeypot`, `trap`, `blackhole`, `devnull`.
 
-All three are treated as role addresses for scoring, and are **not probed**. The do-not-mail and trap cases also get their own sub-status (`do_not_mail`, `possible_trap`).
+All three are treated as role addresses for scoring. Role mailboxes are probed like any other, so a closed `info@` is **Invalid**; do-not-mail and trap names are **not probed**. The do-not-mail and trap cases also get their own sub-status (`do_not_mail`, `possible_trap`).
 
 ### 3.5 Mailbox probe (SMTP): does this exact mailbox exist?
 
 **Code:** `services/smtp_check.py` handles the conversation. `services/provider_policy.py` decides who can be probed and how to read their answers.
 
-**When it runs:** only if syntax passed, the domain has a usable mail server, and the address is **not** disposable or role. It is also turned off when `SMTP_CHECK_ENABLED=false`.
+**When it runs:** only if syntax passed, the domain has a usable mail server, and the address is **not** disposable, do-not-mail or a possible trap. It is also turned off when `SMTP_CHECK_ENABLED=false`.
 
 **The conversation** (the same steps a real email starts with, minus the message):
 
@@ -201,7 +201,7 @@ It tries the MX hosts in priority order, up to 3 (`SMTP_MAX_MX_ATTEMPTS`), and s
 | The bare RFC wording "Requested action not taken: mailbox unavailable" (Outlook.com, GMX) | **ambiguous**: the standard uses it for both "no such mailbox" and "refused for policy" | No → **Unknown** |
 | **5xx** with 5.7.x, or text about our IP, blocklists, reputation, rate limits, reverse DNS, "spam", "policy" | **refused for policy**: about *us*, not the mailbox | No → **Unknown** (`antispam_system`), refunded |
 | **5xx** with nothing recognizable | **ambiguous** | No → leads to **Unknown** |
-| **4xx** (try later, greylisting) | **temporary** | No → **Unknown** (`greylisted`). Bulk retries once, see 7. |
+| **4xx** (try later, greylisting) | **temporary** | No → **Unknown** (`greylisted`). Bulk retries twice, see 7. |
 | Connection refused, no greeting, timeout, our sender address refused | **check failed on our side** | No → **Unknown** (`failed_smtp_connection`, `timeout_exceeded`, `antispam_system`), refunded |
 
 Two rules protect accuracy:
@@ -241,7 +241,7 @@ For catch-all addresses there is also a **catch-all score from 1 to 10**: a gues
 
 | Field | How it is worked out | Affects the verdict? |
 |---|---|---|
-| `did_you_mean` (typo) | A built-in list (`gmial.com` → `gmail.com`, `hotmial.com` → `hotmail.com`…). Otherwise, the domain is within 2 edits of a free provider; if the domain really receives mail, only 1 edit counts. Disposable domains are never "typos". | **Yes**: −30 points and **Risky** |
+| `did_you_mean` (typo) | A built-in list (`gmial.com` → `gmail.com`, `hotmial.com` → `hotmail.com`…). Otherwise, the domain is within 2 edits of a free provider. A domain that really receives mail only counts if it is 1 edit from Gmail, Yahoo, Hotmail or Outlook and not a known real domain (so `ge.com` is never a typo of `me.com`). Disposable domains are never "typos". | **Yes**: −30 points and **Risky** |
 | `free_email` | The domain is in `app/data/free_email_domains.txt` (Gmail, Yahoo, Outlook…) | No |
 | `smtp_provider` | Recognized from the first MX host's name: google, microsoft, zoho, proofpoint, mimecast, godaddy… | No |
 | `mx_record` | The highest-priority MX host | No |
@@ -344,6 +344,7 @@ Alongside the status, `sub_status` names the exact situation. It is shown in the
 | `no_dns_entries` | Domain does not exist |
 | `does_not_accept_mail` | Domain has no usable mail server |
 | `disposable` | Throwaway inbox service |
+| `previously_bounced` / `previously_delivered` | Decided by the customer's own campaign results (Settings → Campaign results) |
 | `role_based` / `role_based_catch_all` | Shared inbox, possibly on a catch-all domain |
 | `do_not_mail` / `possible_trap` | `noreply@`-type address / likely spam trap |
 | `accept_all` | Catch-all domain |
@@ -388,7 +389,7 @@ Checking 50,000 addresses one by one would take hours, mostly waiting on mail se
    - allow / block list matches
    - providers that are never probed (Gmail, Yahoo…)
 5. **One mail-server session per domain**, many `RCPT TO` questions on one connection: up to 25 per transaction, up to 3 parallel sessions per domain, at most 10 at once per provider (so we are not blocked by Microsoft or Google). Each provider has its own queue, so a list dominated by one provider (say 5,000 Microsoft 365 domains) never holds up the other domains. In a benchmark with 1,000 shared-provider and 1,000 self-hosted domains under a short time limit, all 1,000 self-hosted domains were checked, against 626 before this scheduling. The **catch-all test runs first** on each domain. If the domain is catch-all, the rest of its addresses are not probed, because the answers would mean nothing.
-6. **Greylisting:** addresses that got "try again later" (4xx) are asked once more after 120 seconds (`BULK_GREYLIST_RETRY_DELAY_SECONDS`), if there is time.
+6. **Greylisting:** addresses that got "try again later" (4xx) are asked again after 120 seconds (`BULK_GREYLIST_RETRY_DELAY_SECONDS`) and after 330 seconds (many servers insist on 5 minutes), if there is time. The catch-all test is repeated too, with the same made-up address.
 7. **Safety limits:**
    - a 15-minute mail-server time budget per job (`BULK_SMTP_TIME_BUDGET_SECONDS`)
    - a **port-25 circuit breaker**: if 12 connections fail and none succeed, probing stops for the job (see 10)
@@ -455,7 +456,9 @@ Results-file columns:
 | `BATCH_MAX_EMAILS` | `200` | Batch size limit |
 | `BULK_MAX_ROWS` / `FREE_BULK_MAX_ROWS` | `50000` / `1000` | Bulk file limits |
 | `BULK_SMTP_TIME_BUDGET_SECONDS` | `900` | Mail-server time per bulk job |
-| `BULK_GREYLIST_RETRY_DELAY_SECONDS` | `120` | Wait before re-asking greylisting servers |
+| `SMTP_CONTROL_MAILBOXES` | empty | Mailboxes you own at Outlook.com / Hotmail / GMX; see below |
+| `DELIVERY_SHARED_MIN_ACCOUNTS` | `0` | From 2 up: delivery results this many customers agree on help every customer |
+| `BULK_GREYLIST_RETRY_DELAY_SECONDS` | `120` | Wait before re-asking greylisting servers (again 210 s later) |
 | `BULK_SMTP_CIRCUIT_BREAKER_FAILURES` | `12` | Failed connections before deciding port 25 is blocked |
 | `CREDIT_REFUND_UNKNOWN` | `true` | Refund Unknown results |
 | `RATE_LIMIT_PER_MINUTE` | `120` | Requests per minute per IP |
@@ -518,6 +521,22 @@ When it says **Ready**, closed mailboxes on company domains are detected as Inva
 
 Once the readiness check shows Google ✓, setting `SMTP_PROBE_MAJOR_PROVIDERS=gmail.com,googlemail.com` makes non-existent Gmail addresses come back Invalid instead of Valid (medium).
 
+**Outlook.com, Hotmail and GMX** use one wording, "mailbox unavailable", both for a missing mailbox and for refusing our server, so alone it stays Unknown. Create a free Outlook.com account, set `SMTP_CONTROL_MAILBOXES` to its address, and add `outlook.com,hotmail.com,live.com,msn.com` to `SMTP_PROBE_MAJOR_PROVIDERS`. After each such refusal the app asks the same server about your mailbox: if it accepts yours, the other address is Invalid; if it refuses yours too, we are blocked and the result stays Unknown. No mail is sent.
+
+### Delivery results
+
+On catch-all domains and Yahoo no check can tell real from fake; only real mail can. Customers report which addresses bounced or were delivered (**Settings → Campaign results**, or `POST /api/v1/account/delivery-results`):
+
+- **Hard bounce** in the last 180 days → **Invalid** (`previously_bounced`)
+- **Delivered** in the last 90 days → **Valid** (`previously_delivered`), unless the address is disposable, role or a typo
+- A definite answer from the mail server right now always wins. Soft bounces are ignored.
+
+Only a blind index of each address is stored, and one customer's results never change another's checks unless `DELIVERY_SHARED_MIN_ACCOUNTS` is 2 or more.
+
+### Measuring accuracy
+
+`python scripts/accuracy_test.py list.csv` scores us (and competitors, one column each) on a list whose right answers are known.
+
 ---
 
 ## 13. File map
@@ -530,6 +549,7 @@ Once the readiness check shows Google ✓, setting `SMTP_PROBE_MAJOR_PROVIDERS=g
 | `backend/app/services/syntax_check.py` | Syntax |
 | `backend/app/services/dns_check.py`, `dns_resolver.py` | Domain, MX, mail-host IPs |
 | `backend/app/services/disposable_check.py` | Throwaway domains and their mail servers |
+| `backend/app/services/delivery_history.py` | Customers' own bounces and deliveries |
 | `backend/app/services/role_check.py` | Role, do-not-mail, spam-trap names |
 | `backend/app/services/smtp_check.py` | Mail-server conversation, caches, bulk sessions, circuit breaker |
 | `backend/app/services/provider_policy.py` | Who not to probe; how to read server replies |

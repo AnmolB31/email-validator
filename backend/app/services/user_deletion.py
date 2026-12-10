@@ -22,6 +22,7 @@ from app.models import (
     CreditLedger,
     CreditWallet,
     DeletedUser,
+    DeliveryResult,
     User,
     Verification,
 )
@@ -188,6 +189,9 @@ def archive_and_delete_user(
         )
         db.query(ApiKey).filter(ApiKey.user_id == user.id).delete(synchronize_session=False)
         db.query(AddressRule).filter(AddressRule.user_id == user.id).delete(
+            synchronize_session=False
+        )
+        db.query(DeliveryResult).filter(DeliveryResult.user_id == user.id).delete(
             synchronize_session=False
         )
         db.query(PasswordResetToken).filter(PasswordResetToken.user_id == user.id).delete(

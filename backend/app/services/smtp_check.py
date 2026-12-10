@@ -14,10 +14,10 @@ on port 25 costs one timeout, not one timeout per address.
 
 from __future__ import annotations
 
-import random
+import hashlib
+import secrets
 import smtplib
 import socket
-import string
 import threading
 import time
 from collections import OrderedDict, deque
@@ -33,6 +33,7 @@ from app.services.provider_policy import (
     is_accept_all_provider,
     is_major_mailbox_provider,
     mx_provider_key,
+    same_mailbox_provider,
 )
 
 
@@ -284,6 +285,39 @@ def _no_smtputf8(host: str) -> SmtpResult:
     )
 
 
+def _control_accepted(server: smtplib.SMTP, domain: str) -> bool:
+    """Does this server, right now, accept a mailbox there that we know exists?"""
+    for control in get_settings().control_mailboxes():
+        if same_mailbox_provider(control.rsplit("@", 1)[-1], domain):
+            code, _ = server.rcpt(control)
+            return 200 <= code < 300
+    return False
+
+
+def ask_mailbox(server: smtplib.SMTP, host: str, email: str) -> tuple[int, SmtpResult]:
+    """RCPT TO one address; returns (reply code, what it says about the mailbox).
+
+    Outlook.com and GMX use one wording ("mailbox unavailable") both for a missing
+    mailbox and for refusing us. If the same session accepts a mailbox we own there
+    (SMTP_CONTROL_MAILBOXES), we are not being refused: the answer is about the mailbox.
+    """
+    code, message = server.rcpt(_rcpt_address(email))
+    result = classify_rcpt_response(host, code, message)
+    if (
+        code >= 500
+        and result.status == "unknown"
+        and result.testable
+        and _control_accepted(server, email.rsplit("@", 1)[-1])
+    ):
+        result = SmtpResult(
+            status="rejected",
+            reason=f"Mail server {host} refused this mailbox but accepts one known to exist (code {code})",
+            confident=True,
+            kind="mailbox_unknown",
+        )
+    return code, result
+
+
 class _MailFromRejected(Exception):
     def __init__(self, code: int, text: str):
         super().__init__(text)
@@ -363,8 +397,7 @@ def _probe_host(host: str, email: str, timeout: int) -> SmtpResult:
         server = _open_session(host, timeout, utf8)
         if utf8 and server.command_encoding != "utf-8":
             return _no_smtputf8(host)
-        code, message = server.rcpt(_rcpt_address(email))
-        return classify_rcpt_response(host, code, message)
+        return ask_mailbox(server, host, email)[1]
     except _MailFromRejected as exc:
         return _untestable(
             "unknown",
@@ -382,9 +415,14 @@ def _probe_host(host: str, email: str, timeout: int) -> SmtpResult:
         _close_quietly(server)
 
 
-def generate_unlikely_local_part() -> str:
-    suffix = "".join(random.choices(string.ascii_lowercase + string.digits, k=16))
-    return f"vm-probe-{suffix}"
+_UNLIKELY_SALT = secrets.token_hex(16)
+
+
+def generate_unlikely_local_part(domain: str = "", attempt: int = 0) -> str:
+    """A mailbox name that cannot exist. The same one per domain while the app runs:
+    a greylisting server only answers when the same recipient is tried again."""
+    digest = hashlib.sha256(f"{_UNLIKELY_SALT}|{domain.lower()}|{attempt}".encode()).hexdigest()
+    return f"vm-probe-{digest[:16]}"
 
 
 # ---------------------------------------------------------------------------
@@ -605,15 +643,23 @@ def probe_domain_session(
                     rcpts_in_txn = 0
 
                 if catch_all_pending:
-                    probe_addr = _rcpt_address(f"{generate_unlikely_local_part()}@{domain}")
-                    code, msg = server.rcpt(probe_addr)
-                    rcpts_in_txn += 1
-                    out.rcpts += 1
-                    if code == 421:
-                        raise smtplib.SMTPServerDisconnected("421 during catch-all probe")
-                    probe = classify_rcpt_response(host, code, msg)
+                    # Accepting one made-up mailbox may be a glitch: it takes two
+                    for attempt in (0, 1):
+                        code, probe = ask_mailbox(
+                            server, host, f"{generate_unlikely_local_part(domain, attempt)}@{domain}"
+                        )
+                        rcpts_in_txn += 1
+                        out.rcpts += 1
+                        if code == 421:
+                            raise smtplib.SMTPServerDisconnected("421 during catch-all probe")
+                        if probe.status != "accepted":
+                            break
                     catch_all_pending = False
-                    if probe.status == "accepted":
+                    if attempt == 1 and probe.status == "rejected":
+                        out.catch_all_reason = (
+                            "Catch-all probe inconclusive: one made-up recipient accepted, another rejected"
+                        )
+                    elif attempt == 1:
                         out.catch_all = True
                         out.catch_all_reason = (
                             "Domain accepted a deliberately unlikely recipient (possible catch-all)"
@@ -645,14 +691,17 @@ def probe_domain_session(
                 if _needs_smtputf8(email) and server.command_encoding != "utf-8":
                     out.results[pending.popleft()] = _no_smtputf8(host)
                     continue
-                code, msg = server.rcpt(_rcpt_address(email))
+                code, result = ask_mailbox(server, host, email)
                 rcpts_in_txn += 1
                 out.rcpts += 1
                 if code == 421:
                     # Server is closing the channel (rate limit). Reconnect and retry.
                     raise smtplib.SMTPServerDisconnected("421 service closing")
-                out.results[email] = classify_rcpt_response(host, code, msg)
+                out.results[email] = result
                 pending.popleft()
+                # Big providers close the connection every ~100 recipients. As long as
+                # each one gets answers, keep going: only give up when nothing moves.
+                reconnects = 0
             except (smtplib.SMTPServerDisconnected, smtplib.SMTPResponseException, OSError) as exc:
                 _close_quietly(server)
                 server = None

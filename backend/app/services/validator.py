@@ -316,7 +316,8 @@ def validate_email_address(
     catch_all_reason = "Catch-all check not attempted"
 
     if dns.mx_ok and dns.hosts:
-        if disposable or role_based:
+        if disposable or toxic is not None:
+            # info@, sales@… are checked like any mailbox: a closed one is invalid
             smtp_reason = (
                 "SMTP recipient check skipped because this address has a separate risk signal"
             )

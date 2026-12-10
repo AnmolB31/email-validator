@@ -119,7 +119,7 @@ def test_engine_classifies_full_mix(smtp_env, monkeypatch):
     st = {e: (r.status, r.confidence) for e, r in results.items()}
     assert st["alice@corp-vm.com"] == ("valid", "high")
     assert st["zed@corp-vm.com"][0] == "invalid"
-    assert st["info@corp-vm.com"][0] == "risky"
+    assert st["info@corp-vm.com"][0] == "invalid"  # a role mailbox is checked too: this one is closed
     assert st["anyone@catchall-vm.com"][0] == "risky"
     assert results["anyone@catchall-vm.com"].catch_all is True
     assert st["maybe@grey-vm.com"][0] == "unknown"

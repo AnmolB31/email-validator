@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import { DeliveryResultsCard } from "../components/DeliveryResultsCard";
 import { PageHeader } from "../components/PageHeader";
 import {
   addRule,
@@ -225,6 +226,8 @@ export function SettingsPage() {
           <p className="text-sm text-ink-mute">Your list is empty.</p>
         )}
       </section>
+
+      <DeliveryResultsCard />
     </div>
   );
 }

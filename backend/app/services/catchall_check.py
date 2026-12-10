@@ -92,10 +92,16 @@ def clear_catch_all_cache() -> None:
 
 
 def _probe_catch_all(domain: str, mx_hosts: list[dict]) -> CatchAllResult:
-    unlikely = f"{generate_unlikely_local_part()}@{domain}"
-    result = probe_mailbox(unlikely, mx_hosts)
+    result = probe_mailbox(f"{generate_unlikely_local_part(domain)}@{domain}", mx_hosts)
 
     if result.status == "accepted":
+        # Accepting one made-up mailbox may be a glitch: it takes two
+        again = probe_mailbox(f"{generate_unlikely_local_part(domain, 1)}@{domain}", mx_hosts)
+        if again.status == "rejected":
+            return CatchAllResult(
+                value=None,
+                reason="Catch-all probe inconclusive: one made-up recipient accepted, another rejected",
+            )
         return CatchAllResult(
             value=True,
             reason="Domain accepted a deliberately unlikely recipient (possible catch-all)",

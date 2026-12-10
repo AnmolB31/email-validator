@@ -19,6 +19,7 @@ from app.services.smtp_check import (
     _MailFromRejected,
     _close_quietly,
     _open_session,
+    ask_mailbox,
     classify_rcpt_response,
     generate_unlikely_local_part,
 )
@@ -50,8 +51,7 @@ def _live_check(domain: str, timeout: int) -> tuple[bool, str]:
     server = None
     try:
         server = _open_session(host, timeout)
-        code, message = server.rcpt(f"{generate_unlikely_local_part()}@{domain}")
-        result = classify_rcpt_response(host, code, message)
+        _, result = ask_mailbox(server, host, f"{generate_unlikely_local_part(domain)}@{domain}")
     except _MailFromRejected as exc:
         return False, f"{host} rejected our sender address (code {exc.code}): {exc.text}"
     except smtplib.SMTPResponseException as exc:

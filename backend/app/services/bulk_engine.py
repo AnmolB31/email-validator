@@ -32,12 +32,13 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 
 from app.config import Settings, get_settings
+from app.services import delivery_history
 from app.services.catchall_check import CatchAllResult
 from app.services.disposable_check import disposable_mx_provider, is_disposable_domain
 from app.services.dns_check import DnsResult, check_dns_mx
 from app.services.address_rules import EMPTY_RULES, UserRules, apply_rules, match_rule
 from app.services.provider_policy import mx_provider_key
-from app.services.role_check import check_role_based, toxic_kind
+from app.services.role_check import toxic_kind
 from app.services.smtp_check import (
     DomainSessionResult,
     SmtpCircuitBreaker,
@@ -54,6 +55,7 @@ logger = logging.getLogger("vali-mail.bulk")
 Batch = list[tuple[int, ValidationResult]]
 
 _TRANSIENT_DNS_MARKERS = ("timed out", "inconclusive", "failed", "nameserver")
+GREYLIST_SECOND_RETRY_SECONDS = 210
 
 
 @dataclass
@@ -85,9 +87,11 @@ class BulkEngine:
         should_stop: Callable[[], bool] | None = None,
         started_at: float | None = None,
         rules: UserRules = EMPTY_RULES,
+        history: dict[str, str] | None = None,
     ) -> None:
         self.settings = settings or get_settings()
         self.rules = rules
+        self.history = history or {}
         self._external_stop = should_stop
         self._stop_event = threading.Event()
         self.started_at = started_at or time.monotonic()
@@ -112,8 +116,10 @@ class BulkEngine:
     # -- main entry ------------------------------------------------------
     def run(self, emails: list[str]) -> Iterator[Batch]:
         for batch in self._run(emails):
-            if self.rules:
-                for _, result in batch:
+            for _, result in batch:
+                if self.history:
+                    delivery_history.apply(result, self.history)
+                if self.rules:
                     apply_rules(result, self.rules)
             yield batch
 
@@ -308,48 +314,63 @@ class BulkEngine:
         )
 
     def _retry_greylisted(self, retry, dns_results, first_at, deadline, breaker, pool) -> Iterator[Batch]:
-        """Greylisting servers accept the same recipient after a delay."""
+        """Greylisting servers accept the same recipient after a delay (often 5 minutes)."""
         delay = max(0, self.settings.bulk_greylist_retry_delay_seconds)
-        wake = (first_at or time.monotonic()) + delay
-        # Need the delay plus ~30 s of probing inside the budget, else give up
-        can_retry = delay > 0 and wake + 30 < deadline and not breaker.tripped
-        if can_retry:
+        first_at = first_at or time.monotonic()
+        for wake in (first_at + delay, first_at + delay + GREYLIST_SECOND_RETRY_SECONDS):
+            # Need the delay plus ~30 s of probing inside the budget, else give up
+            if not retry or delay == 0 or wake + 30 >= deadline or breaker.tripped:
+                break
             self._set_phase("greylist_retry")
             while time.monotonic() < wake and not self.stopped():
                 time.sleep(min(1.0, max(0.0, wake - time.monotonic())))
-        futures: dict[Future, str] = {}
-        if can_retry and not self.stopped():
-            for domain, items in retry.items():
-                futures[
-                    pool.submit(
-                        probe_domain_session,
-                        domain,
-                        dns_results[domain].hosts,
-                        [it[2].normalized_email or it[1] for it in items],
-                        deadline=deadline,
-                        should_stop=self.stopped,
-                        breaker=breaker,
-                        check_catch_all=False,
-                    )
-                ] = domain
-        retried: dict[str, DomainSessionResult] = {}
-        for future in _as_completed(futures):
-            try:
-                retried[futures[future]] = future.result()
-            except Exception:  # noqa: BLE001
-                logger.exception("Greylist retry for %s crashed", futures[future])
-        for domain, items in retry.items():
-            session = retried.get(domain)
-            batch: Batch = []
-            for idx, email, syntax, first_smtp, catch_all in items:
-                smtp = first_smtp
-                if session is not None:
+            if self.stopped():
+                break
+            futures: dict[Future, str] = {
+                pool.submit(
+                    probe_domain_session,
+                    domain,
+                    dns_results[domain].hosts,
+                    [it[2].normalized_email or it[1] for it in items],
+                    deadline=deadline,
+                    should_stop=self.stopped,
+                    breaker=breaker,
+                    # The catch-all test was usually greylisted too
+                    check_catch_all=any(it[4].value is None for it in items),
+                ): domain
+                for domain, items in retry.items()
+            }
+            for future in _as_completed(futures):
+                domain = futures[future]
+                try:
+                    session = future.result()
+                except Exception:  # noqa: BLE001
+                    logger.exception("Greylist retry for %s crashed", domain)
+                    continue
+                batch: Batch = []
+                waiting = []
+                for idx, email, syntax, smtp, catch_all in retry[domain]:
                     again = session.results.get(syntax.normalized_email or email)
                     if again is not None:
                         smtp = again
                         self.stats.greylist_retried += 1
-                batch.append((idx, self._final(email, dns_results[domain], catch_all, smtp, syntax)))
-            yield batch
+                    if session.catch_all is not None:
+                        catch_all = CatchAllResult(session.catch_all, session.catch_all_reason)
+                    if smtp.retryable:
+                        waiting.append((idx, email, syntax, smtp, catch_all))
+                        continue
+                    batch.append((idx, self._final(email, dns_results[domain], catch_all, smtp, syntax)))
+                if waiting:
+                    retry[domain] = waiting
+                else:
+                    del retry[domain]
+                yield batch
+        for domain, items in retry.items():
+            yield [
+                (idx, self._final(email, dns_results[domain], catch_all, smtp, syntax))
+                for idx, email, syntax, smtp, catch_all in items
+            ]
+
     def _route_domain(
         self,
         domain: str,
@@ -367,11 +388,7 @@ class BulkEngine:
         for idx, email, syntax in items:
             if not (dns.mx_ok and dns.hosts):
                 smtp = None
-            elif (
-                disposable
-                or check_role_based(syntax.local_part).is_role_based
-                or toxic_kind(syntax.local_part)
-            ):
+            elif disposable or toxic_kind(syntax.local_part):
                 smtp = None  # validator skips SMTP for these
             elif self.rules and match_rule(self.rules, syntax.normalized_email or email):
                 smtp = SmtpResult(
@@ -423,7 +440,9 @@ class BulkEngine:
         min_chunk = 30  # not worth a second connection for fewer recipients
         tasks: list[tuple[str, list[tuple[int, str, SyntaxResult]]]] = []
         for domain, items in smtp_work.items():
-            sessions = min(per_domain, max(1, math.ceil(len(items) / min_chunk)))
+            # A big provider you opted in to (Gmail…) can hold most of a list: use its full cap
+            cap = s.bulk_smtp_max_sessions_per_mx_provider if domain in s.probe_major_providers() else per_domain
+            sessions = min(max(1, cap), max(1, math.ceil(len(items) / min_chunk)))
             for k in range(sessions):
                 chunk = items[k::sessions]
                 if chunk:

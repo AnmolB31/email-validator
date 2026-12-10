@@ -36,6 +36,24 @@ MAJOR_MAILBOX_PROVIDERS = frozenset(
     }
 )
 
+# Consumer mail systems that share one set of mail servers across these domains
+_SHARED_MAIL_SYSTEMS = (
+    frozenset(
+        {
+            "outlook.com", "hotmail.com", "live.com", "msn.com", "passport.com",
+            "hotmail.co.uk", "hotmail.fr", "hotmail.de", "hotmail.it", "hotmail.es",
+            "live.co.uk", "live.in", "outlook.in", "outlook.fr", "outlook.de",
+        }
+    ),
+    frozenset({"gmx.com", "gmx.net", "gmx.de", "web.de"}),
+)
+
+
+def same_mailbox_provider(a: str, b: str) -> bool:
+    a, b = a.strip().lower().rstrip("."), b.strip().lower().rstrip(".")
+    return a == b or any(a in system and b in system for system in _SHARED_MAIL_SYSTEMS)
+
+
 # RCPT TO is accepted for any local part; result is meaningless. Never probe.
 ACCEPT_ALL_PROVIDERS = frozenset(
     {
