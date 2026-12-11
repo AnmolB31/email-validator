@@ -120,8 +120,13 @@ class Settings(BaseSettings):
     # Synchronous batch API limit (POST /api/v1/verify/batch)
     batch_max_emails: int = 200
 
-    # Data retention: uploads, result files and verification rows older than
-    # this are deleted automatically (0 = keep forever; not recommended).
+    # Customers can open their uploaded lists, results and history for user_data_days,
+    # the admin can download the lists for admin_data_days; then the files and email
+    # addresses are deleted for everyone.
+    user_data_days: int = Field(default=2, ge=1)
+    admin_data_days: int = Field(default=7, ge=1)
+    # The counts behind the charts (no addresses) and deleted customers' details are
+    # kept this long (0 = forever).
     data_retention_days: int = 30
 
     # Location (city, region, country) next to sign-in IP addresses, looked up
@@ -207,8 +212,8 @@ class Settings(BaseSettings):
     # Privacy / encryption
     # Dedicated key preferred; falls back to jwt_secret if empty
     data_encryption_key: str = "vali-mail-data-key-change-me"
-    # Default false = even admins only see their own verification/bulk PII
-    privacy_admin_can_view_all: bool = False
+    # Admins can download customers' uploaded lists (Admin -> Uploads); false = nobody but the owner
+    privacy_admin_can_view_all: bool = True
 
     # Credits
     # Signup grant = the Free plan's first month (keep equal to plan_free_credits)

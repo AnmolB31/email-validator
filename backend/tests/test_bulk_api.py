@@ -479,6 +479,116 @@ def test_retention_purges_old_jobs(client):
     assert not list(bulk.RESULTS_DIR.rglob(f"{job_id}*"))
 
 
+def test_customers_keep_their_data_for_2_days_and_the_admin_for_7(client, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    import app.services.retention as r
+    from app.models import BulkJob, Verification
+
+    monkeypatch.setattr(r, "UPLOAD_DIR", bulk.UPLOAD_DIR)
+    monkeypatch.setattr(r, "RESULTS_DIR", bulk.RESULTS_DIR)
+    monkeypatch.setenv("PRIVACY_ADMIN_CAN_VIEW_ALL", "true")
+    get_settings.cache_clear()
+    headers = _user(client, "twodays@example.com")
+    res = client.post(
+        "/api/v1/bulk", headers=headers, files={"file": ("mine.csv", b"email\na@acme-corp.com\n", "text/csv")}
+    )
+    job_id = res.json()["job_id"]
+    done = _wait(client, headers, job_id)
+    kept = datetime.fromisoformat(done["expires_at"]) - datetime.fromisoformat(done["created_at"])
+    assert kept == timedelta(days=2)
+
+    def age(**kwargs):
+        db = database.SessionLocal()
+        try:
+            when = datetime.now(timezone.utc) - timedelta(**kwargs)
+            db.query(BulkJob).filter(BulkJob.id == job_id).update({"created_at": when})
+            db.query(Verification).filter(Verification.bulk_job_id == job_id).update({"created_at": when})
+            db.commit()
+        finally:
+            db.close()
+        assert r.purge_expired() is not None
+
+    def customer():
+        listed = any(j["job_id"] == job_id for j in client.get("/api/v1/bulk", headers=headers).json())
+        codes = {
+            client.get(f"/api/v1/bulk/{job_id}{path}", headers=headers).status_code
+            for path in ("", "/preview", "/download", "/download?format=xlsx")
+        }
+        stats = client.get("/api/v1/stats", headers=headers).json()
+        found = (
+            client.get("/api/v1/history", headers=headers).json()["total"],
+            client.get("/api/v1/history?search=a@acme-corp.com", headers=headers).json()["total"],
+            len(stats["recent"]),
+        )
+        return listed, codes, found, stats["total_verified"]
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": get_settings().seed_admin_email, "password": get_settings().seed_admin_password},
+    )
+    admin = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    def admin_sees():
+        items = client.get("/api/v1/admin/uploads?page_size=100", headers=admin).json()["items"]
+        item = next((i for i in items if i["job_id"] == job_id), None)
+        results = client.get(f"/api/v1/admin/uploads/{job_id}/download", headers=admin)
+        original = client.get(f"/api/v1/admin/uploads/{job_id}/download?file=original", headers=admin)
+        return item, results, original
+
+    # Only the admin may use the admin download
+    assert client.get("/api/v1/admin/uploads", headers=headers).status_code == 403
+    assert client.get(f"/api/v1/admin/uploads/{job_id}/download", headers=headers).status_code == 403
+
+    for hours in (0, 47):
+        age(hours=hours)
+        assert customer() == (True, {200}, (1, 1, 1), 1), hours
+        assert admin_sees()[0]["user_email"] == "twodays@example.com"
+
+    # After 2 days it is gone for the customer, not for the admin
+    for hours in (49, 7 * 24 - 1):
+        age(hours=hours)
+        assert customer() == (False, {404}, (0, 0, 0), 1), hours
+        assert client.delete(f"/api/v1/bulk/{job_id}", headers=headers).status_code == 404
+        item, results, original = admin_sees()
+        assert item["filename"] == "mine.csv" and item["results_ready"] is True
+        assert b"a@acme-corp.com" in results.content
+        assert original.content == b"email\na@acme-corp.com\n"
+
+    # The switch takes the admin's access away
+    monkeypatch.setenv("PRIVACY_ADMIN_CAN_VIEW_ALL", "false")
+    get_settings.cache_clear()
+    assert client.get("/api/v1/admin/uploads", headers=admin).status_code == 403
+    assert client.get(f"/api/v1/admin/uploads/{job_id}/download", headers=admin).status_code == 403
+    monkeypatch.setenv("PRIVACY_ADMIN_CAN_VIEW_ALL", "true")
+    get_settings.cache_clear()
+
+    # After 7 days it is gone for everyone; only counts are left, for the charts
+    age(days=7, minutes=1)
+    assert customer() == (False, {404}, (0, 0, 0), 1)
+    item, results, original = admin_sees()
+    assert item is None and results.status_code == 404 and original.status_code == 404
+    for folder in (bulk.UPLOAD_DIR, bulk.RESULTS_DIR):
+        assert not list(folder.rglob(f"{job_id}*"))
+    db = database.SessionLocal()
+    try:
+        row = db.query(Verification).filter(Verification.bulk_job_id == job_id).one()
+        assert row.original_email == "" and row.status == "valid"
+        assert (row.normalized_email, row.email_blind_index, row.reason, row.details) == (None,) * 4
+        job = db.query(BulkJob).filter(BulkJob.id == job_id).one()
+        assert job.filename == "" and job.result_filename is None and job.total == 1
+    finally:
+        db.close()
+
+    # and the counts go after DATA_RETENTION_DAYS
+    age(days=31)
+    db = database.SessionLocal()
+    try:
+        assert not db.query(BulkJob).filter(BulkJob.id == job_id).count()
+    finally:
+        db.close()
+
+
 def test_files_are_encrypted_on_disk_but_download_readable(client):
     import zipfile
 

@@ -1,11 +1,14 @@
 import logging
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
+from app.api import bulk
 from app.config import get_settings
 from app.database import check_database, database_backend_label, get_db, utc_day
 from app.deps import require_admin
@@ -43,6 +46,8 @@ from app.schemas import (
     AdminSessionItem,
     AdminSessionsResponse,
     AdminUpdateUserRequest,
+    AdminUploadItem,
+    AdminUploadsResponse,
     CreditLedgerItem,
     DeletedUserPublic,
     DeletedUsersListResponse,
@@ -239,6 +244,75 @@ def revoke_session(
     if session.revoked_at is None:
         session.revoked_at = datetime.now(timezone.utc)
         db.commit()
+
+
+def require_upload_access(admin: User = Depends(require_admin)) -> User:
+    if not get_settings().privacy_admin_can_view_all:
+        raise HTTPException(
+            status_code=403,
+            detail="Viewing customers' lists is turned off (PRIVACY_ADMIN_CAN_VIEW_ALL=false)",
+        )
+    return admin
+
+
+def _uploads(db: Session):
+    """Customers' lists the admin can still download (ADMIN_DATA_DAYS)."""
+    since = datetime.now(timezone.utc) - timedelta(days=get_settings().admin_data_days)
+    return db.query(BulkJob, User).join(User).filter(BulkJob.created_at >= since)
+
+
+@router.get("/uploads", response_model=AdminUploadsResponse)
+def list_uploads(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    _: User = Depends(require_upload_access),
+    db: Session = Depends(get_db),
+) -> AdminUploadsResponse:
+    query = _uploads(db)
+    rows = (
+        query.order_by(BulkJob.created_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    keep = timedelta(days=get_settings().admin_data_days)
+    return AdminUploadsResponse(
+        items=[
+            AdminUploadItem(
+                job_id=job.id,
+                user_email=owner.email,
+                filename=job.filename,
+                status=job.status,
+                total=job.total,
+                created_at=job.created_at,
+                expires_at=job.created_at + keep,
+                results_ready=job.status in {"completed", "cancelled"} and bool(job.result_filename),
+            )
+            for job, owner in rows
+        ],
+        total=query.count(),
+    )
+
+
+@router.get("/uploads/{job_id}/download")
+def download_upload(
+    job_id: str,
+    file: Literal["original", "results"] = Query("results"),
+    admin: User = Depends(require_upload_access),
+    db: Session = Depends(get_db),
+) -> Response:
+    row = _uploads(db).filter(BulkJob.id == job_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Upload not found, or already deleted")
+    job = row[0]
+    logger.info("Admin %s downloaded the %s of list %s", admin.id, file, job.id)
+    if file == "results":
+        name = f"validated_{Path(job.filename).stem}.csv"
+        return bulk._file_response(bulk._result_path(job), "text/csv", name)
+    path = bulk._upload_path(job)
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Uploaded file not found")
+    return bulk._file_response(path, "application/octet-stream", job.filename)
 
 
 @router.post("/credits/grant", response_model=AdminCreditGrantResponse)

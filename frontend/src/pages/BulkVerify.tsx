@@ -9,6 +9,7 @@ import {
   getBulkPreview,
   listBulkJobs,
 } from "../api/client";
+import { ApiError } from "../api/http";
 import { KpiGrid, KpiTile } from "../components/KpiTile";
 import { LoadingSpinner } from "../components/LoadingSpinner";
 import { StatusBadge } from "../components/StatusBadge";
@@ -108,6 +109,13 @@ export function BulkVerify() {
           return;
         }
       } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          stopPolling();
+          window.localStorage.removeItem(ACTIVE_JOB_KEY);
+          setJob(null);
+          setError("That list is no longer available. Lists and results are kept for 2 days.");
+          return;
+        }
         failuresRef.current += 1;
         if (failuresRef.current >= MAX_POLL_FAILURES) {
           setError(
@@ -277,7 +285,7 @@ export function BulkVerify() {
             : plan === "free"
               ? "1,000 emails on the Free plan"
               : "50,000 emails"
-        }. Duplicates are removed automatically and you can leave this page while it runs.`}
+        }. Duplicates are removed automatically and you can leave this page while it runs. Download your results within 2 days: after that they are gone.`}
       />
 
       <div
@@ -494,7 +502,7 @@ export function BulkVerify() {
                 ))}
                 . “Confidence: high” = mailbox confirmed by the mail server; “medium” = domain and
                 MX verified but the provider (e.g. Gmail, Outlook) does not allow mailbox probing.
-                Results and uploaded files are deleted automatically after 30 days (default).
+                Available until {new Date(job.expires_at).toLocaleString()}; download what you need before then.
               </p>
             </div>
           ) : null}
@@ -591,7 +599,8 @@ export function BulkVerify() {
                   <p className="truncate text-sm font-medium text-ink">{r.filename}</p>
                   <p className="text-xs text-ink-mute">
                     {new Date(r.created_at).toLocaleString()} · {r.total.toLocaleString()} rows ·{" "}
-                    {r.valid_count.toLocaleString()} valid
+                    {r.valid_count.toLocaleString()} valid · available until{" "}
+                    {new Date(r.expires_at).toLocaleString()}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">

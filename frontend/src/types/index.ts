@@ -128,6 +128,7 @@ export interface BulkJobStatusResponse {
   error_message: string | null;
   created_at: string;
   completed_at: string | null;
+  expires_at: string;
   elapsed_seconds?: number | null;
   rows_per_second?: number | null;
   eta_seconds?: number | null;

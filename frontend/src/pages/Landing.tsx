@@ -115,7 +115,7 @@ function faqs(refundUnknown: boolean) {
     ],
     [
       "What happens to the lists I upload?",
-      "Only your account can see them. Uploaded files and results are deleted automatically after a while, and you can delete your account and all its data at any time.",
+      "No other customer can see them. You can open your files and results for 2 days, they are deleted from our servers after 7 days, and you can delete your account and all its data at any time.",
     ],
     [
       "Can I connect Vali-Mail to my own software?",
@@ -617,7 +617,7 @@ export function Landing() {
               {[
                 ["Private by default", "Each account sees only its own lists and results."],
                 ["Encrypted connections", "All traffic uses modern TLS, including post-quantum key exchange."],
-                ["Automatic deletion", "Uploaded files and results are deleted automatically after a while."],
+                ["Automatic deletion", "Uploaded files and results stay for 2 days and are deleted from our servers after 7."],
                 ["No emails sent", "Checks never deliver a message to the people on your list."],
               ].map(([title, text]) => (
                 <div key={title} className="card p-6">

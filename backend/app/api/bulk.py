@@ -13,12 +13,13 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.responses import StreamingResponse
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.config import RESULTS_DIR, UPLOAD_DIR, get_settings
@@ -52,7 +53,7 @@ from app.services.outbound_webhooks import (
 from app.services.persistence import add_verifications
 from app.services.privacy import read_encrypted_file, write_encrypted_file
 from app.services.retention import delete_job_files
-from app.services.tenancy import assert_owner_or_admin
+from app.services.tenancy import assert_owner_or_admin, customer_data_since
 
 logger = logging.getLogger("vali-mail.bulk")
 
@@ -391,8 +392,15 @@ def resume_interrupted_jobs() -> int:
 # ---------------------------------------------------------------------------
 
 
+def _not_expired():
+    """A customer's list stays visible for USER_DATA_DAYS (and always while it is running)."""
+    return or_(
+        BulkJob.created_at >= customer_data_since(), BulkJob.status.in_(("pending", "running"))
+    )
+
+
 def _get_owned_job(db: Session, job_id: str, user: User) -> BulkJob:
-    job = db.query(BulkJob).filter(BulkJob.id == job_id).first()
+    job = db.query(BulkJob).filter(BulkJob.id == job_id, _not_expired()).first()
     if not job or not assert_owner_or_admin(user, job.user_id):
         raise HTTPException(status_code=404, detail="Bulk job not found")
     return job
@@ -467,6 +475,7 @@ def _status_response(job: BulkJob) -> BulkJobStatusResponse:
         error_message=job.error_message,
         created_at=job.created_at,
         completed_at=job.completed_at,
+        expires_at=job.created_at + timedelta(days=get_settings().user_data_days),
         elapsed_seconds=elapsed,
         rows_per_second=rate,
         eta_seconds=eta,
@@ -567,7 +576,7 @@ def list_bulk_jobs(
 ) -> list[BulkJobStatusResponse]:
     jobs = (
         db.query(BulkJob)
-        .filter(BulkJob.user_id == user.id)
+        .filter(BulkJob.user_id == user.id, _not_expired())
         .order_by(BulkJob.created_at.desc())
         .limit(limit)
         .all()

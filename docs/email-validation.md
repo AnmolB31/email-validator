@@ -437,7 +437,7 @@ Results-file columns:
 - **Encryption:** the email address, the reason and the details are **encrypted at rest** (`DATA_ENCRYPTION_KEY`). A one-way "blind index" lets the system look an address up without storing it in readable form.
 - **Bulk rows are kept small:** status, reasons and sub-status only. The full detail lives in the results file.
 - **Files:** uploaded lists and result files are encrypted on disk with the same key.
-- **Deletion:** results older than **30 days** (`DATA_RETENTION_DAYS`) are deleted automatically.
+- **Deletion:** customers see their lists, results and history for **2 days** (`USER_DATA_DAYS`). The admin can download the lists for **7 days** (`ADMIN_DATA_DAYS`); then the files and addresses are deleted. Only the counts for the charts stay, for 30 days (`DATA_RETENTION_DAYS`).
 
 ---
 
@@ -562,5 +562,5 @@ Only a blind index of each address is stored, and one customer's results never c
 | `backend/app/services/address_rules.py` | User allow / block lists |
 | `backend/app/services/bulk_engine.py` | Fast bulk pipeline |
 | `backend/app/services/bulk_input.py`, `bulk_results.py` | File reading, de-duplication, CSV / Excel output |
-| `backend/app/services/persistence.py`, `privacy.py`, `retention.py` | Saving, encryption, 30-day clean-up |
+| `backend/app/services/persistence.py`, `privacy.py`, `retention.py` | Saving, encryption, clean-up after 2 / 7 days |
 | `backend/app/data/*.txt` | Disposable domains, role names, free providers |

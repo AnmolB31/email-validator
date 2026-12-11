@@ -10,6 +10,7 @@ import { useAuth } from "../auth/AuthContext";
 const ADMIN_NAV = [
   { to: "/admin", label: "Monitoring", end: true },
   { to: "/admin/users", label: "Users", end: false },
+  { to: "/admin/uploads", label: "Uploads", end: false },
   { to: "/admin/plans", label: "Pricing", end: false },
   { to: "/admin/analytics", label: "Analytics", end: false },
   { to: "/admin/queries", label: "Queries", end: false },

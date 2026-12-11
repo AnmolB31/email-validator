@@ -10,7 +10,7 @@ from app.deps import require_end_user
 from app.models import User, Verification
 from app.schemas import HistoryItem, StatsResponse
 from app.services.persistence import verification_to_history_item
-from app.services.tenancy import apply_owner_scope
+from app.services.tenancy import apply_owner_scope, customer_data_since
 
 router = APIRouter(prefix="/api/v1", tags=["stats"])
 
@@ -56,7 +56,9 @@ def get_stats(
         else:
             list_health_label = "needs_cleaning"
 
-    recent_q = apply_owner_scope(db.query(Verification), user, Verification.user_id)
+    recent_q = apply_owner_scope(db.query(Verification), user, Verification.user_id).filter(
+        Verification.created_at >= customer_data_since()
+    )
     recent_rows = recent_q.order_by(Verification.created_at.desc()).limit(10).all()
     recent = [HistoryItem(**verification_to_history_item(row)) for row in recent_rows]
 

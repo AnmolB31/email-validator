@@ -53,7 +53,7 @@ export function History() {
       <PageHeader
         eyebrow="History"
         title="Verification history"
-        description="Every single and batch check on your account. Entries are deleted automatically after the retention period (30 days by default)."
+        description="Every single and batch check on your account. Checks stay here for 2 days."
       />
 
       <form onSubmit={onFilter} className="card flex flex-col gap-3 p-4 sm:flex-row sm:items-end">

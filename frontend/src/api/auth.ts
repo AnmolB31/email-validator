@@ -1,4 +1,4 @@
-import { ApiError, apiRequest, setStoredToken } from "./http";
+import { ApiError, apiDownload, apiRequest, setStoredToken } from "./http";
 
 export type UserRole = "admin" | "user";
 export type UserPlan = "free" | "starter" | "growth" | "business" | "scale";
@@ -77,6 +77,17 @@ export type AdminSession = {
   location?: string | null;
   user_agent: string | null;
   is_active: boolean;
+};
+
+export type AdminUpload = {
+  job_id: string;
+  user_email: string;
+  filename: string;
+  status: string;
+  total: number;
+  created_at: string;
+  expires_at: string;
+  results_ready: boolean;
 };
 
 export type AdminSessionsResponse = {
@@ -177,6 +188,18 @@ export type SmtpReadiness = {
 /** Live test: can this server get mailbox-level answers from mail servers? */
 export async function fetchSmtpReadiness(): Promise<SmtpReadiness> {
   return apiRequest("/api/v1/admin/smtp-readiness");
+}
+
+export async function fetchAdminUploads(page: number): Promise<{ items: AdminUpload[]; total: number }> {
+  return apiRequest(`/api/v1/admin/uploads?page=${page}`);
+}
+
+export async function downloadAdminUpload(upload: AdminUpload, file: "original" | "results"): Promise<void> {
+  const name = upload.filename;
+  await apiDownload(
+    `/api/v1/admin/uploads/${upload.job_id}/download?file=${file}`,
+    file === "original" ? name : `validated_${name.replace(/\.[^.]+$/, "")}.csv`
+  );
 }
 
 export async function fetchAdminSessions(activeOnly = true): Promise<AdminSessionsResponse> {

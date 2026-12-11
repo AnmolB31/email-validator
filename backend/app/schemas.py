@@ -209,6 +209,22 @@ class AdminSessionsResponse(BaseModel):
     total: int
 
 
+class AdminUploadItem(BaseModel):
+    job_id: str
+    user_email: str
+    filename: str
+    status: str
+    total: int
+    created_at: datetime
+    expires_at: datetime
+    results_ready: bool
+
+
+class AdminUploadsResponse(BaseModel):
+    items: list[AdminUploadItem]
+    total: int
+
+
 class CreditPackInfo(BaseModel):
     id: str
     name: str
@@ -620,6 +636,7 @@ class BulkJobStatusResponse(BaseModel):
     error_message: str | None = None
     created_at: datetime
     completed_at: datetime | None = None
+    expires_at: datetime
     elapsed_seconds: float | None = None
     rows_per_second: float | None = None
     eta_seconds: float | None = None

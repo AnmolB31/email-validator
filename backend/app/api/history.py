@@ -8,7 +8,7 @@ from app.models import User, Verification
 from app.schemas import HistoryItem, HistoryResponse
 from app.services.persistence import verification_to_history_item
 from app.services.privacy import blind_index
-from app.services.tenancy import apply_owner_scope
+from app.services.tenancy import apply_owner_scope, customer_data_since
 
 router = APIRouter(prefix="/api/v1", tags=["history"])
 
@@ -22,7 +22,9 @@ def get_history(
     db: Session = Depends(get_db),
     user: User = Depends(require_end_user),
 ) -> HistoryResponse:
-    query = apply_owner_scope(db.query(Verification), user, Verification.user_id)
+    query = apply_owner_scope(db.query(Verification), user, Verification.user_id).filter(
+        Verification.created_at >= customer_data_since()
+    )
 
     if status:
         query = query.filter(Verification.status == status.lower())

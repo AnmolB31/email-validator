@@ -226,7 +226,7 @@ All settings come from environment variables (or `backend/.env`), parsed by `Set
 | `JWT_EXPIRE_MINUTES` | 1440 | Session + token lifetime |
 | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` / `SEED_ADMIN_NAME` | see `.env.example` | Default password is refused in production |
 | `DATA_ENCRYPTION_KEY` | dev value | Fernet + blind-index key. **Changing it makes existing ciphertext unreadable** |
-| `PRIVACY_ADMIN_CAN_VIEW_ALL` | `false` | Break-glass: lets admins read all users' rows |
+| `PRIVACY_ADMIN_CAN_VIEW_ALL` | `true` | Admins can download customers' uploaded lists (Admin → Uploads). `false` turns that off |
 | `WELCOME_CREDITS` / `SEED_ADMIN_CREDITS` | 250 / 10 000 | Signup grant = the Free plan's first month |
 | `PLAN_FREE_CREDITS` … `PLAN_SCALE_CREDITS` | 250 / 25 000 / 150 000 / 500 000 / 2 250 000 | Monthly allotments |
 | `SALES_CONTACT_EMAIL` | empty | Inbox for Enterprise "Contact team" requests (falls back to `SEED_ADMIN_EMAIL`); also shown as an "Or email" link |
@@ -237,7 +237,9 @@ All settings come from environment variables (or `backend/.env`), parsed by `Set
 | `ENGAGEMENT_WEBHOOK_SECRET` | dev value | Inbound ESP webhook auth |
 | `WEBHOOK_SIGNING_SECRET` | `""` (falls back to `JWT_SECRET`) | HMAC for outbound job webhooks |
 | `WEBHOOK_TIMEOUT_SECONDS` | 10 | |
-| `DATA_RETENTION_DAYS` | 30 | 0 = keep forever |
+| `USER_DATA_DAYS` | 2 | How long customers can open their lists, results and history |
+| `ADMIN_DATA_DAYS` | 7 | How long admins can download the lists; then files and addresses are deleted |
+| `DATA_RETENTION_DAYS` | 30 | Counts behind the charts and deleted customers' details. 0 = keep forever |
 
 ### Production guard
 
@@ -428,7 +430,7 @@ Base path `/api/v1`. Full schemas are in Swagger at `/docs`. Legend: 🔓 public
 | GET | `/bulk/{id}/download?format=csv\|xlsx\|zip&status=all\|valid\|invalid\|risky\|unknown` | 🧑 | CSV (optionally filtered by status, streamed), XLSX workbook (built lazily if missing) or ZIP |
 | GET | `/bulk/{id}/preview?status=&limit=50&offset=0` | 🧑 | Paged rows from the result CSV: `{email, status, confidence, score, sub_status, reason, did_you_mean}` |
 
-Jobs belong to their owner. Other users get `404`, unless the caller is an admin and `PRIVACY_ADMIN_CAN_VIEW_ALL=true`.
+Jobs belong to their owner. Other users get `404`, and so does the owner after `USER_DATA_DAYS`. Admins use `GET /admin/uploads` and `GET /admin/uploads/{id}/download?file=original|results`, for `ADMIN_DATA_DAYS`.
 
 ### History and stats
 
@@ -685,11 +687,11 @@ Every DNS check separates **missing** (NXDOMAIN / no record) from **unknown** (t
 
 - **Encryption at rest:** `original_email`, `normalized_email` and `details` in `verifications` are stored as `enc:v1:<Fernet token>`. The key is SHA-256(`DATA_ENCRYPTION_KEY`). Uploaded lists and result files use the same key and prefix (`privacy.write_encrypted_file`), so they only open through the API. Rows and files without the prefix are treated as legacy plaintext.
 - **Blind index:** HMAC-SHA256 of the lowercased email allows exact lookups (history search, engagement events) without storing plaintext.
-- **Tenant isolation:** `tenancy.apply_owner_scope` filters every history/stats/bulk query by `user_id`. That applies to admins too, unless `PRIVACY_ADMIN_CAN_VIEW_ALL=true`.
+- **Tenant isolation:** `tenancy.apply_owner_scope` filters every history/stats/bulk query by `user_id`. Admins can download customers' uploaded lists, unless `PRIVACY_ADMIN_CAN_VIEW_ALL=false`; each download is logged.
 - **Passwords:** bcrypt. **API keys:** only the SHA-256 is stored, and the plaintext is shown once.
 - **File safety:** upload names are sanitized. Download paths are resolved and checked to stay inside `RESULTS_DIR` (no path traversal).
 - **SSRF guard for callbacks:** only `https` is allowed (`http` too outside production), with no credentials in the URL. The host must resolve to public IPs only, and this is checked again at send time. Redirects are not followed.
-- **Retention:** a daemon thread runs `purge_expired()` hourly. It deletes finished bulk jobs (files and rows) and verifications older than `DATA_RETENTION_DAYS`, and blanks who deleted customers were.
+- **Retention:** a daemon thread runs `purge_expired()` hourly. After `ADMIN_DATA_DAYS` it deletes uploaded lists and result files and blanks the addresses in `verifications`; the counts left for the charts go after `DATA_RETENTION_DAYS`, together with who deleted customers were. Customers stop seeing their data after `USER_DATA_DAYS` (checked on every request).
 - **User deletion:** `user_deletion.archive_and_delete_user` writes a `deleted_users` snapshot with aggregated metrics, removes the user's files and hard-deletes the user (DB cascades).
 
 ---

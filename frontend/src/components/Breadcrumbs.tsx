@@ -18,6 +18,7 @@ const APP_PAGES: Record<string, string> = {
 };
 const ADMIN_PAGES: Record<string, string> = {
   "/admin/users": "Users",
+  "/admin/uploads": "Uploads",
   "/admin/plans": "Pricing",
   "/admin/analytics": "Analytics",
   "/admin/queries": "Queries",

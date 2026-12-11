@@ -34,52 +34,66 @@ def delete_job_files(job: BulkJob, upload_dir=None, results_dir=None) -> None:
 
 
 def purge_expired(now: datetime | None = None) -> dict[str, int]:
-    days = get_settings().data_retention_days
-    if days <= 0:
-        return {"jobs": 0, "verifications": 0}
-    cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=days)
+    settings = get_settings()
+    now = now or datetime.now(timezone.utc)
+    data_cutoff = now - timedelta(days=settings.admin_data_days)
+    finished = BulkJob.status.in_(("completed", "failed", "cancelled"))
     db = SessionLocal()
     try:
+        # Files and email addresses go; the counts behind the charts stay a little longer
         jobs = (
             db.query(BulkJob)
-            .filter(
-                BulkJob.created_at < cutoff,
-                BulkJob.status.in_(("completed", "failed", "cancelled")),
-            )
+            .filter(BulkJob.created_at < data_cutoff, finished, BulkJob.filename != "")
             .all()
         )
         for job in jobs:
             delete_job_files(job)
-            db.query(Verification).filter(Verification.bulk_job_id == job.id).delete(
-                synchronize_session=False
-            )
-            db.delete(job)
-        removed = (
+            job.filename = ""
+            job.result_filename = job.callback_url = None
+        db.flush()  # before the bulk deletes below remove the same rows
+        cleared = (
             db.query(Verification)
-            .filter(Verification.created_at < cutoff)
-            .delete(synchronize_session=False)
+            .filter(Verification.created_at < data_cutoff, Verification.original_email != "")
+            .update(
+                {
+                    "original_email": "",
+                    "normalized_email": None,
+                    "email_blind_index": None,
+                    "reason": None,
+                    "details": None,
+                },
+                synchronize_session=False,
+            )
         )
         # Too old to say anything about the mailbox
-        stale = (now or datetime.now(timezone.utc)) - timedelta(days=max(FRESH_DAYS.values()))
+        stale = now - timedelta(days=max(FRESH_DAYS.values()))
         db.query(DeliveryResult).filter(DeliveryResult.occurred_at < stale).delete(
             synchronize_session=False
         )
-        # Deleted customers: keep the totals for analytics, not who they were
-        db.query(DeletedUser).filter(
-            DeletedUser.deleted_at < cutoff, DeletedUser.email != ""
-        ).update(
-            {"email": "", "username": "", "full_name": "", "reason": None},
-            synchronize_session=False,
-        )
-        db.commit()
-        if jobs or removed:
-            logger.info(
-                "Retention: removed %s bulk job(s) and %s verification row(s) older than %s days",
-                len(jobs),
-                removed,
-                days,
+        if settings.data_retention_days > 0:
+            cutoff = now - timedelta(days=settings.data_retention_days)
+            db.query(BulkJob).filter(BulkJob.created_at < cutoff, finished).delete(
+                synchronize_session=False
             )
-        return {"jobs": len(jobs), "verifications": int(removed or 0)}
+            db.query(Verification).filter(Verification.created_at < cutoff).delete(
+                synchronize_session=False
+            )
+            # Deleted customers: keep the totals for analytics, not who they were
+            db.query(DeletedUser).filter(
+                DeletedUser.deleted_at < cutoff, DeletedUser.email != ""
+            ).update(
+                {"email": "", "username": "", "full_name": "", "reason": None},
+                synchronize_session=False,
+            )
+        db.commit()
+        if jobs or cleared:
+            logger.info(
+                "Retention: deleted %s uploaded list(s) and %s email address(es) older than %s days",
+                len(jobs),
+                cleared,
+                settings.admin_data_days,
+            )
+        return {"jobs": len(jobs), "verifications": int(cleared or 0)}
     except Exception:  # noqa: BLE001
         db.rollback()
         logger.exception("Retention purge failed")
@@ -97,7 +111,7 @@ def _loop() -> None:
 
 def start_retention_worker() -> None:
     global _thread
-    if get_settings().data_retention_days <= 0 or (_thread and _thread.is_alive()):
+    if _thread and _thread.is_alive():
         return
     _stop.clear()
     _thread = threading.Thread(target=_loop, name="retention", daemon=True)

@@ -201,7 +201,7 @@ curl -X POST http://localhost:8000/api/v1/verify `
 
 - PostgreSQL + Alembic migrations (SQLite only for tests / quick local runs)
 - Auth: JWT sessions, API keys, Google sign-in, password reset, admin console, per-user service grants
-- Rate limiting, encryption of emails at rest, 30-day data retention
+- Rate limiting, encryption of emails at rest, customers' data deleted after 7 days
 - Docker deploy with HTTPS (`deploy/hostinger/`)
 
 ## Still to do for scale

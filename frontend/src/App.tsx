@@ -22,6 +22,7 @@ const AdminAnalyticsPage = lazy(() => import("./pages/admin/AdminAnalytics").the
 const AdminMonitoringPage = lazy(() => import("./pages/admin/AdminMonitoring").then((mod) => ({ default: mod.AdminMonitoringPage })));
 const AdminPlansPage = lazy(() => import("./pages/admin/AdminPlans").then((mod) => ({ default: mod.AdminPlansPage })));
 const AdminQueriesPage = lazy(() => import("./pages/admin/AdminQueries").then((mod) => ({ default: mod.AdminQueriesPage })));
+const AdminUploadsPage = lazy(() => import("./pages/admin/AdminUploads").then((mod) => ({ default: mod.AdminUploadsPage })));
 const AdminUsers = lazy(() => import("./pages/AdminUsers").then((mod) => ({ default: mod.AdminUsers })));
 const ApiDocs = lazy(() => import("./pages/ApiDocs").then((mod) => ({ default: mod.ApiDocs })));
 const AccountPage = lazy(() => import("./pages/Account").then((mod) => ({ default: mod.AccountPage })));
@@ -112,6 +113,7 @@ export default function App() {
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<AdminMonitoringPage />} />
           <Route path="users" element={<AdminUsers />} />
+          <Route path="uploads" element={<AdminUploadsPage />} />
           <Route path="plans" element={<AdminPlansPage />} />
           <Route path="analytics" element={<AdminAnalyticsPage />} />
           <Route path="queries" element={<AdminQueriesPage />} />
